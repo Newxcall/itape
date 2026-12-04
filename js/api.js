@@ -1,9 +1,10 @@
 // Verbindung zum Server: Anmeldung, Anfragen, Hochladen mit Fortschritt.
-import { SUPABASE_URL as URL_, SUPABASE_KEY as KEY } from "./config.js";
+import { SUPABASE_URL as URL_, SUPABASE_KEY as KEY, LICENSE_URL } from "./config.js";
+import * as local from "./local.js";
 import { store } from "./util.js";
 
 export const configured = !!URL_;
-export const full = (u) => u ? URL_ + u : null;
+export const full = (u) => !u ? null : u.startsWith("blob:") ? u : URL_ + u; // blob: = liegt nur auf diesem Gerät
 
 let session = store.get("session"); // { access, refresh, until, email }
 let refreshing = null;
@@ -20,10 +21,32 @@ async function token(grant, body) {
     if (r.status === 429 || r.status >= 500) throw new Error("Der Anmeldedienst ist gerade nicht erreichbar. Bitte gleich noch einmal versuchen.");
     throw Object.assign(new Error("E-Mail oder Passwort stimmt nicht."), { denied: true });
   }
+  keep(d);
+}
+function keep(d) {
   session = { access: d.access_token, refresh: d.refresh_token, until: Date.now() + d.expires_in * 1000, email: d.user?.email ?? session?.email };
   store.set("session", session);
 }
 export const login = (mail, password) => token("password", { email: mail, password });
+export async function signup(mail, password) {
+  let r;
+  try { r = await fetch(URL_ + "/auth/v1/signup", { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: mail, password }) }); }
+  catch { throw new Error("Keine Verbindung zum Internet."); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error({ signup_disabled: "Neue Konten sind gerade nicht möglich.", user_already_exists: "Mit dieser E-Mail gibt es schon ein Konto. Melde dich an.", email_exists: "Mit dieser E-Mail gibt es schon ein Konto. Melde dich an.",
+    weak_password: "Nimm ein längeres Passwort.", email_address_invalid: "Die E-Mail-Adresse sieht nicht richtig aus." }[d.error_code] ?? (r.status === 429 ? "Gerade melden sich sehr viele an. Bitte versuch es später noch einmal." : "Das Konto ließ sich nicht anlegen."));
+  if (!d.access_token) throw new Error("Fast fertig: Bestätige den Link in der E-Mail, die wir dir geschickt haben, und melde dich dann an.");
+  keep(d);
+}
+// Bezahlseite (Stripe) für das Abo
+export async function checkout() {
+  let r;
+  try { r = await fetch(LICENSE_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "checkout", product: "itape" }) }); }
+  catch { throw new Error("Keine Verbindung zum Internet."); }
+  const d = await r.json().catch(() => ({}));
+  if (!d.url || !d.id) throw new Error(d.error ?? "Die Bezahlseite ist gerade nicht erreichbar.");
+  return d;
+}
 export function logout() {
   if (session) fetch(URL_ + "/auth/v1/logout?scope=local", { method: "POST", headers: { apikey: KEY, Authorization: "Bearer " + session.access } }).catch(() => {});
   session = null; store.del("session");
@@ -40,7 +63,7 @@ async function fresh() {
 export async function call(action, body = {}, open = false) {
   const headers = { apikey: KEY, "Content-Type": "application/json" };
   if (!open) {
-    if (!session) throw new Error("Bitte anmelden.");
+    if (!session) return local.call(action, body);
     await fresh();
     headers.Authorization = "Bearer " + session.access;
   }
@@ -53,8 +76,9 @@ export async function call(action, body = {}, open = false) {
 }
 
 // Datei hochladen, gibt den Speicherpfad zurück
-export async function upload(kind, blob, ext, onProgress = () => {}) {
-  const { path, url } = await call("upload_start", { kind, ext, size: blob.size });
+export async function upload(kind, blob, ext, onProgress = () => {}, extra = {}) {
+  if (!session) return local.upload(kind, blob, ext);
+  const { path, url } = await call("upload_start", { kind, ext, size: blob.size, ...extra });
   await new Promise((ok, no) => {
     const x = new XMLHttpRequest();
     x.open("PUT", URL_ + url);

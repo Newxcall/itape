@@ -37,7 +37,7 @@ export const setGuest = (g) => { guest = g; };
 export function drawPlayer() {
   const t = P.now(), playing = P.state.playing;
   mini.hidden = !t;
-  if (!t) { miniKey = ""; if (big.open) big.close(); return; }
+  if (!t) { miniKey = ""; document.body.classList.remove("playing"); if (big.open) big.close(); return; }
   const { song, version: v } = t, key = [song.id, v.id, song.title, song.artist, song.coverUrl?.split("?")[0]].join();
   if (key !== miniKey) {
     miniKey = key;
@@ -47,12 +47,28 @@ export function drawPlayer() {
   }
   if (big.open) drawBig();
   for (const b of $$('[data-act="toggle"]')) { b.innerHTML = icon(playing ? "pause" : "play"); b.setAttribute("aria-label", playing ? "Pause" : "Abspielen"); }
-  for (const r of $$(".row[data-song]")) r.classList.toggle("now", r.dataset.song === song.id);
+  document.body.classList.toggle("playing", playing);
+  for (const r of $$(".row[data-song], .tile[data-song]")) r.classList.toggle("now", r.dataset.song === song.id);
   tick();
 }
 
-export function openBig() { tab = "queue"; if (!big.open) big.showModal(); big.scrollTop = 0; drawPlayer(); }
-export const closeBig = () => { if (big.open) big.close(); };
+// Das Cover wächst beim Öffnen aus der kleinen Leiste nach vorn und beim Schließen wieder zurück.
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+function morph(from, change, to) {
+  if (!document.startViewTransition || calm.matches || document.hidden) return change();
+  const tag = (el, n) => { if (el) el.style.viewTransitionName = n; };
+  tag(from(), "art"); big.classList.add("morph");
+  const t = document.startViewTransition(() => { tag(from(), ""); change(); tag(to(), "art"); });
+  t.ready.catch(() => {}); t.finished.catch(() => {}).finally(() => { tag(to(), ""); big.classList.remove("morph"); });
+}
+const small = () => $(".cover", mini), large = () => $(".big .cover", big);
+export function openBig() {
+  if (big.open || !P.now()) return;
+  tab = "queue";
+  morph(small, () => { if (!big.open) big.showModal(); big.scrollTop = 0; drawPlayer(); }, large);
+}
+export const closeBig = () => { if (big.open) morph(large, () => big.close(), small); };
+big.addEventListener("cancel", (e) => { e.preventDefault(); closeBig(); }); // Escape oder Zurück-Geste
 export function setTab(t) { tab = t; drawPlayer(); }
 
 function drawBig() {
@@ -60,10 +76,15 @@ function drawBig() {
   const a = document.activeElement;
   if (big.contains(a) && a.matches(".say input") && a.value) return;
   const { song, version: v } = P.now(), q = P.state.queue, up = q.slice(P.state.index + 1);
-  big.innerHTML = html`<div class="in"><div class="bar-top"><button class="icon" data-act="small" aria-label="Player schließen">${icon("close")}</button>
+  // Das Cover bleibt stehen, solange derselbe Song läuft. So laufen die Animationen ohne Sprung weiter.
+  const art = song.id + (song.coverUrl?.split("?")[0] ?? "");
+  if (big.dataset.art !== art || !$(".rest", big)) {
+    big.innerHTML = html`<div class="in"><div class="bar-top"><button class="icon" data-act="small" aria-label="Player schließen">${icon("close")}</button>
       ${guest ? "" : html`<button class="icon" data-act="menu" data-id="${song.id}" aria-label="Mehr">${icon("more")}</button>`}</div>
-    <div class="big">${cover(song, true)}</div>
-    <div><p class="title">${song.title}</p><p class="muted">${[song.artist, song.versions.length > 1 || v.label !== "Version 1" ? v.label : ""].filter(Boolean).join(" · ")}</p>
+      <div class="big ${big.dataset.art && big.dataset.art !== art && !big.classList.contains("morph") ? "swap" : ""}"><span class="disc" aria-hidden="true"></span>${cover(song, true)}</div><div class="rest"></div></div>`;
+    big.dataset.art = art;
+  }
+  $(".rest", big).innerHTML = html`<div><p class="title">${song.title}</p><p class="muted">${[song.artist, song.versions.length > 1 || v.label !== "Version 1" ? v.label : ""].filter(Boolean).join(" · ")}</p>
       <div style="margin-top:18px">${wave(song, v)}<div class="times num"><span class="t-now"></span><span>${time(v.duration)}</span></div></div>
       <div class="controls" style="margin-top:14px"><button class="icon" data-act="prev" aria-label="Zurück">${icon("prev")}</button><button class="icon play" data-act="toggle"></button><button class="icon" data-act="next" aria-label="Weiter">${icon("next")}</button></div></div>
     <div><div class="seg" role="tablist"><button role="tab" data-act="tab" data-tab="queue" aria-selected="${tab === "queue"}">Als Nächstes</button>
@@ -71,7 +92,7 @@ function drawBig() {
       <div style="padding-top:12px">${tab === "talk" ? comments(song, v, !guest) : up.length
         ? html`<ul class="rows" style="border:0">${up.map((i, n) => { const r = P.resolve(i); return r && html`<li class="row"><button class="open" data-act="jump" data-i="${P.state.index + 1 + n}">${cover(r.song)}<span style="min-width:0"><b class="cut">${r.song.title}</b><span class="sub cut">${r.song.artist}</span></span></button>
             <button class="icon" data-act="unqueue" data-i="${P.state.index + 1 + n}" aria-label="${r.song.title} aus der Warteschlange nehmen">${icon("x")}</button></li>`; })}</ul>`
-        : html`<p class="muted">Danach kommt nichts mehr.</p>`}</div></div></div>`;
+        : html`<p class="muted">Danach kommt nichts mehr.</p>`}</div></div>`;
 }
 
 // Läuft mehrmals pro Sekunde: nur Fortschritt anzeigen, nichts neu aufbauen

@@ -1,8 +1,8 @@
 // Service Worker: sorgt dafür, dass die App auch ohne Internet startet und Cover gespeichert bleiben.
 // Songs für offline speichert js/offline.js selbst (Cache "tapes-audio").
-const SHELL = "tapes-shell-3", COVERS = "tapes-covers";
+const SHELL = "tapes-shell-4", COVERS = "tapes-covers";
 const FILES = ["./", "style.css", "nc-theme.js", "manifest.webmanifest", "icon-small.svg", "icon-192.png", "icon-180.png", "icon-512.png", "fonts/Geist-Variable.woff2",
-  "js/app.js", "js/util.js", "js/config.js", "js/api.js", "js/offline.js", "js/player.js", "js/parts.js", "js/upload.js", "js/mp3-worker.js", "vendor/lamejs.js"];
+  "js/app.js", "js/util.js", "js/config.js", "js/api.js", "js/local.js", "js/offline.js", "js/player.js", "js/parts.js", "js/upload.js", "js/mp3-worker.js", "vendor/lamejs.js"];
 
 self.addEventListener("install", (e) => e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "no-cache" })))).then(() => skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
@@ -14,7 +14,7 @@ self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== "GET") return;
   if (u.pathname.includes("/storage/v1/object/sign/tapes/cover/")) return e.respondWith(cover(e.request.url, u));
-  if (u.origin === location.origin && u.href.startsWith(registration.scope) && !u.pathname.includes("/storage/")) e.respondWith(shell(e.request));
+  if (u.origin === location.origin && u.href.startsWith(registration.scope) && !u.pathname.includes("/storage/") && !u.pathname.endsWith(".html")) e.respondWith(shell(e.request));
 });
 
 // Erst das Netz (damit Updates sofort da sind), nach 4 Sekunden oder offline der gespeicherte Stand.

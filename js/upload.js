@@ -91,8 +91,8 @@ function update(it, status, p) {
   if (el) { $(".st", el).textContent = status; $(".prog", el).style.setProperty("--p", p * 100 + "%"); }
 }
 
-export function view() {
-  return html`<div class="head"><div><h1>Hochladen</h1>${target ? html`<p class="sub">In die Playlist „${target.title}“</p>` : ""}</div></div>
+export function view(room = "") {
+  return html`<div class="head"><div><h1>Hochladen</h1>${target ? html`<p class="sub">In die Playlist „${target.title}“</p>` : ""}${room}</div></div>
     <div class="drop"><h2>${matchMedia("(hover: hover)").matches ? "Songs hierher ziehen" : "Songs auswählen"}</h2><p class="muted">MP3, WAV, M4A oder FLAC, auch mehrere auf einmal. WAV und FLAC werden in MP3 mit 320 kbit/s umgewandelt.</p>
       <label class="btn btn-ghost"><input class="sr" type="file" id="pick" multiple accept="${ACCEPT}">Dateien auswählen</label></div>
     <div id="ups"></div>`;
