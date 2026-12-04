@@ -136,7 +136,7 @@ async function loadDiscover() {
   if ($("#found")) { $("#found").innerHTML = foundHtml(); drawPlayer(); }
 }
 async function loadPerson(slug) {
-  const d = await call("profile", { slug }, true).catch((e) => ({ error: e.message, slug, songs: [] }));
+  const d = await call("profile", { slug, visit: slug !== lib.profile?.slug && person?.slug !== slug }, true).catch((e) => ({ error: e.message, slug, songs: [] }));
   take("person", d.songs); person = d;
   if (location.hash.startsWith("#/profil")) render();
 }
@@ -152,6 +152,33 @@ function foundHtml() {
   return html`${d.people.length ? html`<section><h2>Profile</h2><ul class="tiles faces">${d.people.map((p) => html`<li><a href="#/profil/${p.slug}">${face(p)}<b class="cut">${p.name}</b><span class="sub cut">${count(p.n)}</span></a></li>`)}</ul></section>` : ""}
     ${d.top.length && d.songs.length > 8 ? block("Beliebt", "top", d.top) : ""}${d.songs.length ? block(wanted ? "Songs" : "Neu", "public", d.songs) : ""}`;
 }
+// ---------- Statistik ----------
+let stats = null, span = store.get("span", 30);
+async function loadStats() {
+  stats = await call("stats").catch((e) => ({ error: e.message, days: [], hours: [] }));
+  if ($("#mystats")) $("#mystats").innerHTML = statLine();
+  if (location.hash === "#/statistik") render();
+}
+const sum = (k, from, to, id) => stats.days.reduce((a, x) => a + (x.k === k && x.d >= from && x.d < to && (!id || x.song === id) ? x.n : 0), 0);
+const heardTimes = (n) => n === 1 ? "1 Wiedergabe" : n + " Wiedergaben";
+const statLine = () => !stats || stats.error ? "" : html`<a class="wide between" href="#/statistik"><span>Deine Statistik</span><span class="sub num">${heardTimes(sum("play", 0, 30))} in 30 Tagen</span></a>`;
+const dayName = (d, o = { weekday: "short", day: "numeric", month: "short" }) => new Date(Date.now() - d * 86400000).toLocaleDateString("de-DE", { timeZone: "Europe/Berlin", ...o });
+// Ein Satz pro Erkenntnis, und nur, wenn genug Zahlen da sind
+function insights(top) {
+  const out = [], now = sum("play", 0, span), old = sum("play", span, span * 2), hour = (a, b) => stats.hours.reduce((x, h) => x + (h.h >= a && h.h < b ? h.n : 0), 0);
+  if (old >= 5) { const p = Math.round((now / old - 1) * 100); out.push(p ? `${Math.abs(p)} % ${p > 0 ? "mehr" : "weniger"} Wiedergaben als in den ${span} Tagen davor.` : `Genauso viele Wiedergaben wie in den ${span} Tagen davor.`); }
+  if (now >= 5 && top.length > 1) out.push(`„${top[0].s.title}“ läuft am besten: ${Math.round((top[0].n / now) * 100)} % aller Wiedergaben.`);
+  const parts = [["nachts", hour(0, 6)], ["morgens", hour(6, 11)], ["mittags", hour(11, 14)], ["nachmittags", hour(14, 18)], ["abends", hour(18, 24)]].sort((a, b) => b[1] - a[1]), all = hour(0, 24);
+  if (all >= 20 && parts[0][1] > parts[1][1]) out.push(`Am meisten wird ${parts[0][0]} gehört.`);
+  return out;
+}
+function chart() {
+  const l = Array.from({ length: span }, (_, i) => { const d = span - 1 - i; return { d, n: sum("play", d, d + 1) }; }), max = Math.max(...l.map((x) => x.n), 1);
+  return html`<figure class="chart"><figcaption class="sec-head"><h2>Wiedergaben pro Tag</h2><span class="sub num" id="point" data-top="${"Höchster Tag: " + Math.max(...l.map((x) => x.n))}">${"Höchster Tag: " + Math.max(...l.map((x) => x.n))}</span></figcaption>
+    <ol style="--n:${span}">${l.map((x) => html`<li data-point="${dayName(x.d)}: ${x.n}"><i style="height:${(x.n / max) * 100}%"></i><span class="sr">${dayName(x.d)}: ${x.n}</span></li>`)}</ol>
+    <div class="times num" aria-hidden="true"><span>${dayName(span - 1, { day: "numeric", month: "short" })}</span><span>Heute</span></div></figure>`;
+}
+
 const isPublic = (id) => lib.shares.some((s) => s.public && s.target === id);
 const needAccount = (title) => menu(title, [{ label: "Konto erstellen", run: () => { location.hash = "#/anmelden/neu"; } }, { label: "Anmelden", run: () => { location.hash = "#/anmelden"; } }]);
 function publish(ids) {
@@ -213,7 +240,20 @@ const pages = {
   },
 
   discover: () => html`<div class="page home"><h1 class="sr">Discover</h1>${tabs("discover")}
-    <div class="filter"><input id="dq" type="search" placeholder="Suchen" aria-label="Suchen" value="${wanted}" autocomplete="off"><a class="btn btn-ghost" href="#/profil">${lib.profile ? "Mein Profil" : "Profil erstellen"}</a></div><div id="found" class="home">${foundHtml()}</div></div>`,
+    <div class="filter"><input id="dq" type="search" placeholder="Suchen" aria-label="Suchen" value="${wanted}" autocomplete="off"><a class="btn btn-ghost" href="#/profil">${lib.profile ? "Mein Profil" : "Profil erstellen"}</a></div><div id="mystats">${lib.profile ? statLine() : ""}</div><div id="found" class="home">${foundHtml()}</div></div>`,
+
+  statistik() {
+    if (!lib.profile) return loaded || !api.loggedIn() ? html`<div class="blank"><h1>Statistik</h1><p class="muted">Hier siehst du, wie deine Songs in Discover ankommen. Dafür brauchst du ein Profil.</p><p style="margin-top:14px"><a class="btn btn-main" href="#/profil">Profil erstellen</a></p></div>` : html`<p class="muted">Wird geladen</p>`;
+    if (!stats || stats.error) return html`<p class="muted">${stats?.error ?? "Wird geladen"}</p>`;
+    const top = lib.songs.map((s) => ({ s, n: sum("play", 0, span, s.id) })).filter((x) => x.n).sort((a, b) => b.n - a.n), say = insights(top);
+    return html`<div class="page"><div class="head"><div><h1>Statistik</h1><p class="sub">Deine Songs in Discover</p></div><div class="span" role="group" aria-label="Zeitraum">${[7, 30, 90].map((n) => html`<button data-act="span" data-n="${n}" aria-pressed="${n === span}">${n} Tage</button>`)}</div></div>
+      <dl class="nums four">${[["play", "Wiedergaben"], ["visit", "Profilbesuche"], ["save", "Gespeichert"], ["talk", "Kommentare"]].map(([k, t]) => html`<div><dt>${t}</dt><dd class="num">${sum(k, 0, span)}</dd><dd class="sub num">davor ${sum(k, span, span * 2)}</dd></div>`)}</dl>
+      <section class="sec">${chart()}</section>
+      ${say.length ? html`<section class="sec"><h2>Das fällt auf</h2><ul class="news">${say.map((t) => html`<li>${t}</li>`)}</ul></section>` : ""}
+      ${top.length ? html`<section class="sec"><h2>Songs</h2><ul class="rows">${top.map(({ s, n }) => html`<li class="row" data-song="${s.id}"><a class="open" href="#/song/${s.id}">${cover(s)}<span style="min-width:0"><b class="cut">${s.title}</b><span class="bar-n" style="--n:${(n / top[0].n) * 100}%"></span></span><span class="end num">${times(n)}</span></a></li>`)}</ul></section>`
+        : html`<p class="muted" style="margin-top:28px">In diesem Zeitraum hat noch niemand zugehört. Teile dein Profil, damit andere es finden.</p>`}
+      <p class="small muted" style="margin-top:26px">Dein eigenes Anhören zählt nicht mit. Wer zugehört hat, steht unter <a href="#/zuhoerer">Zuhörer</a>.</p></div>`;
+  },
 
   profil(slug) {
     const own = !slug || slug === lib.profile?.slug, got = person?.slug === (own ? lib.profile?.slug : slug) ? person : null, p = own && lib.profile ? { ...lib.profile, songs: got?.songs } : got;
@@ -221,9 +261,9 @@ const pages = {
     if (!p) return html`<p class="muted">Wird geladen</p>`;
     if (p.error) return html`<h1>Nicht gefunden</h1><p class="muted" style="margin-top:8px">${p.error}</p>`;
     const l = p.songs;
-    return html`<div class="page"><div class="me">${face(p)}<div style="min-width:0"><h1>${p.name}</h1><p class="sub">${l ? count(l.length) : ""}</p></div></div>
+    return html`<div class="page"><div class="me">${face(p)}<div style="min-width:0"><h1>${p.name}</h1><p class="sub num">${l ? [count(l.length), heardTimes(l.reduce((a, s) => a + s.plays, 0))].join(" · ") : ""}</p></div></div>
       ${p.blocked ? html`<p class="notes">Dein Profil ist nach einer Meldung gesperrt und für andere nicht sichtbar. Ist das ein Irrtum, schreib uns. Die Adresse steht im <a href="impressum.html">Impressum</a>.</p>` : ""}${p.bio ? html`<p class="notes">${p.bio}</p>` : ""}
-      <div class="row-btns" style="margin:18px 0 30px">${own ? html`<button class="btn btn-main" data-act="profile-add">Song veröffentlichen</button><button class="btn btn-ghost" data-act="profile-edit">Bearbeiten</button>` : ""}<button class="btn btn-ghost" data-act="profile-send" data-slug="${p.slug}" data-name="${p.name}">Profil teilen</button>${own ? "" : html`<button class="btn btn-ghost" data-act="profile-report" data-slug="${p.slug}" data-name="${p.name}">Melden</button>`}</div>
+      <div class="row-btns" style="margin:18px 0 30px">${own ? html`<button class="btn btn-main" data-act="profile-add">Song veröffentlichen</button><a class="btn btn-ghost" href="#/statistik">Statistik</a><button class="btn btn-ghost" data-act="profile-edit">Bearbeiten</button>` : ""}<button class="btn btn-ghost" data-act="profile-send" data-slug="${p.slug}" data-name="${p.name}">Profil teilen</button>${own ? "" : html`<button class="btn btn-ghost" data-act="profile-report" data-slug="${p.slug}" data-name="${p.name}">Melden</button>`}</div>
       ${!l ? "" : l.length ? html`<div class="sec-head"><h2>Songs</h2><div>${shuffleBtn("person")}${playBtn(l[0].id, "person")}</div></div><ul class="rows">${l.map((s) => pubRow(s, "person"))}</ul>` : html`<p class="muted">Noch keine veröffentlichten Songs.</p>`}</div>`;
   },
 
@@ -389,7 +429,7 @@ function bar(name, arg, out, sub) {
     if (sub && guest.data?.songs.length > 1) l = back("#s=" + guest.token, "Zurück zu " + guest.data.title); }
   else if (!out) {
     if (name === "library" || name === "discover") { l = html`${b("nav", "menu", "Menü")}${brand}`; r = html`${search}${b("add", "plus", "Hinzufügen")}`; }
-    else l = name === "profil" ? back("#/discover", "Zurück zu Discover") : back("#/", "Zurück zur Bibliothek");
+    else l = name === "profil" || name === "statistik" ? back("#/discover", "Zurück zu Discover") : back("#/", "Zurück zur Bibliothek");
     if ((name === "song" || name === "playlist") && (name === "song" ? song(arg) : pl(arg))) r = html`${b("share", "share", "Senden", arg, html`data-kind="${name}"`)}${search}${b(name === "song" ? "menu" : "pl-menu", "more", "Mehr", arg, html`data-here="1"`)}`;
   }
   $("#bar").innerHTML = html`<div>${l}</div><div>${r}</div>`;
@@ -415,13 +455,14 @@ function render() {
   else main.innerHTML = guest ? guestView(share[2]) : pages[name](arg);
   if (!guest && !out && name === "hochladen") up.mount();
   mountPromo();
-  document.title = guest?.data?.title || (out ? "Anmelden" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", discover: "Discover", profil: "Profil", songs: "Alle Songs", hochladen: "Hochladen", einstellungen: "Einstellungen", zuhoerer: "Zuhörer" }[name] ?? "iTape"));
+  document.title = guest?.data?.title || (out ? "Anmelden" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", discover: "Discover", profil: "Profil", statistik: "Statistik", songs: "Alle Songs", hochladen: "Hochladen", einstellungen: "Einstellungen", zuhoerer: "Zuhörer" }[name] ?? "iTape"));
   if (route !== lastRoute) { drawer.close(); if (lastRoute !== null) main.focus({ preventScroll: true }); scrollTo(0, 0); closeBig(); closeSheet(); }
   const fresh = route !== lastRoute, slug = arg || lib.profile?.slug;
   lastRoute = route;
   drawPlayer();
   if (guest || out) return;
   if (name === "discover" && fresh) loadDiscover();
+  if ((name === "discover" || name === "statistik") && lib.profile && (fresh || !stats)) loadStats();
   if (name === "profil" && slug && (fresh || person?.slug !== slug)) loadPerson(slug);
 }
 
@@ -478,7 +519,7 @@ const fav = (s) => tryAct("song_update", { id: s.id, fav: !s.fav }, s.fav ? "Kei
 
 async function leave() {
   await push.off().catch(() => {});
-  P.stop(); api.logout(); store.del("lib"); store.del("pay"); store.del("pw"); sessionStorage.clear(); lib = EMPTY; away = null; loaded = false;
+  P.stop(); api.logout(); store.del("lib"); store.del("pay"); store.del("pw"); sessionStorage.clear(); lib = EMPTY; away = stats = null; loaded = false;
   await offline.clear(); location.hash = "#/"; await reload(); render();
 }
 
@@ -532,6 +573,7 @@ const actions = {
     const l = (await update.notes()).split("\n").map((x) => x.replace(/^- /, "").trim()).filter(Boolean);
     form("iTape " + update.state.next, html`<ul class="news">${l.map((n) => html`<li>${n}</li>`)}</ul>`, "Updaten", update.apply, false, "Später");
   },
+  span(d) { span = +d.n; store.set("span", span); render(); },
   "pub-menu"(d) {
     const s = publicSongs.get(d.id), own = isPublic(d.id);
     menu(s.title, [
@@ -675,6 +717,8 @@ document.addEventListener("submit", async (e) => {
   } catch (x) { toast(x.message); }
   b.disabled = false;
 });
+// Säule unter dem Finger oder Mauszeiger: Tag und Anzahl stehen über dem Diagramm
+for (const ev of ["pointerover", "pointerdown"]) main.addEventListener(ev, (e) => { const p = e.target.closest("[data-point]"); if ($("#point")) $("#point").textContent = p?.dataset.point ?? $("#point").dataset.top; });
 let typing;
 main.addEventListener("input", (e) => {
   if (e.target.id === "dq") { wanted = e.target.value.trim(); clearTimeout(typing); typing = setTimeout(loadDiscover, 300); }

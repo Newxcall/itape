@@ -1,3 +1,2 @@
-- Neu: Discover. Zeig deine Songs auf einem eigenen Profil
-- In Discover hörst du Musik von anderen
-- Öffentlich ist nur, was du selbst veröffentlichst
+- Neu: Statistik für deine Songs in Discover
+- Du siehst Wiedergaben, Profilbesuche und was gut läuft
