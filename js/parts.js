@@ -46,7 +46,7 @@ export function drawPlayer() {
   if (big.open) drawBig();
   for (const b of $$('[data-act="toggle"]')) { b.innerHTML = icon(playing ? "pause" : "play"); b.setAttribute("aria-label", playing ? "Pause" : "Abspielen"); }
   document.body.classList.toggle("playing", playing);
-  for (const r of $$(".row[data-song], .tile[data-song]")) r.classList.toggle("now", r.dataset.song === song.id);
+  for (const r of $$(".row[data-song]")) r.classList.toggle("now", r.dataset.song === song.id);
   tick();
 }
 
