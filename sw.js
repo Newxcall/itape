@@ -1,0 +1,38 @@
+// Service Worker: sorgt dafür, dass die App auch ohne Internet startet und Cover gespeichert bleiben.
+// Songs für offline speichert js/offline.js selbst (Cache "tapes-audio").
+const SHELL = "tapes-shell-1", COVERS = "tapes-covers";
+const FILES = ["./", "style.css", "nc-theme.js", "manifest.webmanifest", "icon-192.png", "icon-180.png", "icon-512.png", "fonts/Geist-Variable.woff2",
+  "js/app.js", "js/util.js", "js/config.js", "js/api.js", "js/offline.js", "js/player.js", "js/parts.js", "js/upload.js", "js/mp3-worker.js", "vendor/lamejs.js"];
+
+self.addEventListener("install", (e) => e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "no-cache" })))).then(() => skipWaiting())));
+self.addEventListener("activate", (e) => e.waitUntil((async () => {
+  for (const k of await caches.keys()) if (k.startsWith("tapes-shell-") && k !== SHELL) await caches.delete(k);
+  await clients.claim();
+})()));
+
+self.addEventListener("fetch", (e) => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== "GET") return;
+  if (u.pathname.includes("/storage/v1/object/sign/tapes/cover/")) return e.respondWith(cover(e.request.url, u));
+  if (u.origin === location.origin && u.href.startsWith(registration.scope) && !u.pathname.includes("/storage/")) e.respondWith(shell(e.request));
+});
+
+// Erst das Netz (damit Updates sofort da sind), nach 4 Sekunden oder offline der gespeicherte Stand.
+async function shell(req) {
+  const cache = await caches.open(SHELL);
+  const key = req.mode === "navigate" ? "./" : req.url.split("?")[0];
+  const net = fetch(req.mode === "navigate" ? req.url : req, { cache: "no-cache" }).then((r) => { if (r.ok) cache.put(key, r.clone()); return r; });
+  net.catch(() => {});
+  const timeout = new Promise((_, no) => setTimeout(no, 4000));
+  try { return await Promise.race([net, timeout]); } catch { return await cache.match(key) ?? net; }
+}
+
+// Cover ändern sich nie (neues Bild = neuer Name), darum zuerst aus dem Speicher. Der Schlüssel läuft ab, der Name bleibt.
+async function cover(url, u) {
+  const cache = await caches.open(COVERS), key = u.origin + u.pathname;
+  const hit = await cache.match(key);
+  if (hit) return hit;
+  const r = await fetch(url, { mode: "cors" });
+  if (r.ok) await cache.put(key, r.clone());
+  return r;
+}

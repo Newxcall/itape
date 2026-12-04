@@ -1,0 +1,336 @@
+// Newcall Tapes – Seiten und Aktionen der App.
+import * as api from "./api.js";
+import * as P from "./player.js";
+import * as offline from "./offline.js";
+import * as up from "./upload.js";
+import { cover, wave, comments, drawPlayer, openBig, closeBig, setTab, setGuest, tick } from "./parts.js";
+import { $, $$, html, icon, time, mb, store, toast, menu, form, field, openSheet, closeSheet } from "./util.js";
+
+const { call } = api, main = $("#main");
+let lib = store.get("lib") ?? { songs: [], playlists: [], shares: [], used: 0, urlsUntil: 0 };
+let loaded = false, loadedAt = 0, filter = { q: "", sort: store.get("sort", "neu"), fav: false };
+let guest = null; // geteilter Link: { token, password, data, error, need }
+
+const songs = () => guest ? guest.data?.songs ?? [] : lib.songs;
+const song = (id) => songs().find((s) => s.id === id);
+const currentOf = (s) => s.versions.find((v) => v.id === s.current) ?? s.versions[0];
+
+// ---------- Daten ----------
+async function reload() {
+  if (guest) {
+    guest.data = await call("share_open", { token: guest.token, password: guest.password, refresh: true }, true);
+  } else {
+    lib = await call("library"); store.set("lib", lib);
+    loaded = true;
+    offline.sync(lib.songs.filter((s) => s.fav).map((s) => ({ id: currentOf(s).id, url: api.full(currentOf(s).url) })), render);
+  }
+  loadedAt = Date.now();
+  P.cleanQueue(); drawPlayer();
+}
+const background = () => reload().then(render).catch((e) => { if (!e.offline) toast(e.message); });
+// Aktion ausführen, danach alles frisch holen
+async function act(action, body) { const r = await call(action, body); await reload(); render(); return r; }
+const tryAct = (action, body, msg) => act(action, body).then(() => msg && toast(msg), (e) => toast(e.message));
+
+// ---------- Seiten ----------
+const row = (s, list, extra = "") => {
+  const v = currentOf(s), here = offline.saved.has(v.id);
+  return html`<li class="row ${!navigator.onLine && !here ? "off" : ""}" data-song="${s.id}"><button class="open" data-act="play" data-id="${s.id}" data-list="${list}">${cover(s)}
+    <span style="min-width:0"><b class="cut">${s.title}</b><span class="sub cut">${[s.artist, s.versions.length > 1 ? v.label : ""].filter(Boolean).join(" · ")}</span></span>
+    <span class="end num">${here ? html`<span role="img" aria-label="Offline gespeichert" title="Offline gespeichert">${icon("down")}</span>` : ""}${v.duration ? time(v.duration) : ""}</span></button>
+    ${guest ? html`<a class="icon" href="#s=${guest.token}/${s.id}" aria-label="${s.title} öffnen"><svg style="transform:scaleX(-1)"><use href="#i-back"/></svg></a>`
+      : html`<button class="icon" data-act="menu" data-id="${s.id}" ${extra} aria-label="Mehr zu ${s.title}">${icon("more")}</button>`}</li>`;
+};
+
+function visible() {
+  const q = filter.q.trim().toLowerCase(), by = { titel: (a, b) => a.title.localeCompare(b.title, "de"), kuenstler: (a, b) => a.artist.localeCompare(b.artist, "de") || a.title.localeCompare(b.title, "de"), alt: (a, b) => a.created - b.created }[filter.sort];
+  const l = lib.songs.filter((s) => (!filter.fav || s.fav) && (!q || (s.title + " " + s.artist).toLowerCase().includes(q)));
+  return by ? l.sort(by) : l;
+}
+const listHtml = () => {
+  const l = visible();
+  return l.length ? html`<ul class="rows">${l.map((s) => row(s, "lib"))}</ul>` : html`<p class="muted">${filter.q ? "Kein Song passt zur Suche." : "Noch keine Favoriten. Tippe bei einem Song auf die drei Punkte."}</p>`;
+};
+
+const pages = {
+  library() {
+    if (!lib.songs.length) return html`<div class="head"><h1>Bibliothek</h1></div>${loaded ? html`<div class="empty"><h2>Noch keine Songs</h2><p class="muted">Lade deinen ersten Song hoch. Am PC geht das per Ziehen und Ablegen.</p><a class="btn btn-main" href="#/hochladen">Song hochladen</a></div>` : html`<p class="muted">Wird geladen</p>`}`;
+    return html`<div class="head"><h1>Bibliothek</h1><button class="btn btn-ghost" data-act="fav-filter" aria-pressed="${filter.fav}">${filter.fav ? "Alle Songs" : "Nur Favoriten"}</button></div>
+      <div class="filter"><input id="q" type="search" placeholder="Suchen" aria-label="Suchen" value="${filter.q}"><select id="sort" aria-label="Sortieren">
+        ${[["neu", "Neueste"], ["alt", "Älteste"], ["titel", "Titel"], ["kuenstler", "Künstler"]].map(([k, n]) => html`<option value="${k}" ${filter.sort === k ? "selected" : ""}>${n}</option>`)}</select></div>
+      <div id="list">${listHtml()}</div>`;
+  },
+
+  playlists() {
+    return html`<div class="head"><h1>Playlists</h1><button class="btn btn-main" data-act="pl-new">Neue Playlist</button></div>
+      ${lib.playlists.length ? html`<div class="tiles">${lib.playlists.map((p) => html`<a class="tile" href="#/playlist/${p.id}">${cover(song(p.songs[0]))}<b class="cut">${p.title}</b><span class="small muted">${count(p.songs.length)}</span></a>`)}</div>`
+        : html`<div class="empty"><h2>Noch keine Playlist</h2><p class="muted">Fasse Songs zu einer EP, einem Album oder einem Projekt zusammen.</p></div>`}`;
+  },
+
+  playlist(id) {
+    const p = lib.playlists.find((x) => x.id === id);
+    if (!p) return missing();
+    const list = p.songs.map(song).filter(Boolean);
+    return html`<a class="back" href="#/playlists">${icon("back")}Playlists</a>
+      <div class="song-top"><div>${cover(list[0], true)}</div><div class="song-info"><div><h1>${p.title}</h1><p class="muted">${count(list.length)}, ${time(list.reduce((a, s) => a + currentOf(s).duration, 0))}</p></div>
+        <div class="row-btns">${list.length ? html`<button class="btn btn-main" data-act="play" data-id="${list[0].id}" data-list="${id}">${icon("play")}Abspielen</button>` : ""}
+          <button class="btn btn-ghost" data-act="share" data-kind="playlist" data-id="${id}">${icon("share")}Teilen</button><button class="icon" data-act="pl-menu" data-id="${id}" aria-label="Mehr">${icon("more")}</button></div></div></div>
+      <div class="sec">${list.length ? html`<ul class="rows">${list.map((s) => row(s, id, html`data-pl="${id}"`))}</ul>` : ""}
+        <p style="margin-top:18px"><button class="btn btn-ghost" data-act="pl-add" data-id="${id}">Songs auswählen</button></p></div>`;
+  },
+
+  song(id) {
+    const s = song(id);
+    if (!s) return missing();
+    const now = P.now(), v = (now?.song.id === id && now.version) || currentOf(s);
+    return html`${guest ? guest.data.songs.length > 1 ? html`<a class="back" href="#s=${guest.token}">${icon("back")}${guest.data.title}</a>` : "" : html`<a class="back" href="#/">${icon("back")}Bibliothek</a>`}
+      <div class="song-top"><div>${cover(s, true)}</div><div class="song-info"><div><h1>${s.title}</h1><p class="muted">${[s.artist, s.versions.length > 1 || v.label !== "Version 1" ? v.label : ""].filter(Boolean).join(" · ")}</p></div>
+        <div class="row-btns"><button class="btn btn-main" data-act="play" data-id="${id}" data-list="one">${icon("play")}Abspielen</button>
+          ${guest ? guest.data.download && v.url ? html`<a class="btn btn-ghost" href="${api.full(v.url)}&download=${encodeURIComponent(s.title + "." + v.ext)}">${icon("down")}Laden</a>` : ""
+            : html`<button class="btn btn-ghost" data-act="share" data-kind="song" data-id="${id}">${icon("share")}Teilen</button>
+              <button class="icon ${s.fav ? "on" : ""}" data-act="fav" data-id="${id}" aria-pressed="${s.fav}" aria-label="Favorit, offline speichern">${icon("heart")}</button>
+              <button class="icon" data-act="menu" data-id="${id}" data-here="1" aria-label="Mehr">${icon("more")}</button>`}</div></div></div>
+      <div class="sec">${wave(s, v)}</div>
+      ${s.notes ? html`<section class="sec"><h2>Notizen</h2><p class="notes">${s.notes}</p></section>` : ""}
+      <section class="sec"><h2>Kommentare</h2>${comments(s, v, !guest)}</section>
+      ${guest ? "" : html`<section class="sec"><div class="sec-head"><h2>Versionen</h2><label class="btn btn-ghost"><input class="sr" type="file" id="newver" data-id="${id}" accept="${up.ACCEPT}">Neue Version</label></div>
+        <ul class="rows">${s.versions.map((x) => html`<li class="row"><button class="open" style="grid-template-columns:minmax(0,1fr) auto" data-act="play-v" data-id="${id}" data-v="${x.id}"><span style="min-width:0"><b class="cut">${x.label}</b><span class="sub">${new Date(x.created * 1000).toLocaleDateString("de-DE")}, ${mb(x.size)}</span></span>
+          <span class="end num">${x.id === s.current ? "Aktuell" : ""} ${time(x.duration)}</span></button><button class="icon" data-act="v-menu" data-id="${id}" data-v="${x.id}" aria-label="Mehr zu ${x.label}">${icon("more")}</button></li>`)}</ul>
+        <p class="small muted" style="margin-top:10px">Teilen-Links spielen immer die aktuelle Version.</p></section>`}`;
+  },
+
+  hochladen: () => up.view(),
+
+  einstellungen() {
+    const GB = 1073741824, ios = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;
+    return html`<div class="head"><h1>Einstellungen</h1></div>
+      <section><h2>Speicher</h2><p class="muted" style="margin:8px 0 12px">${mb(lib.used)} von 1024 MB belegt, ${count(lib.songs.length)}.</p><div class="prog" style="--p:${Math.min(100, (lib.used / GB) * 100)}%"><i></i></div></section>
+      <section class="sec"><h2>Offline</h2><p class="muted" style="margin-top:8px">${offline.saved.size ? count(offline.saved.size) + " auf diesem Gerät gespeichert." : "Noch nichts gespeichert."} Favoriten lädt die App von selbst herunter.</p></section>
+      ${ios ? html`<section class="sec"><h2>Als App installieren</h2><p class="muted" style="margin-top:8px">In Safari unten auf Teilen tippen, dann auf „Zum Home-Bildschirm“.</p></section>` : ""}
+      <section class="sec"><h2>Konto</h2><p class="muted" style="margin:8px 0 14px">${api.email()}</p><button class="btn btn-ghost" data-act="logout">Abmelden</button></section>`;
+  },
+};
+const count = (n) => n === 1 ? "1 Song" : n + " Songs";
+const missing = () => loaded || guest ? html`<h1>Nicht gefunden</h1><p style="margin-top:16px"><a class="btn btn-ghost" href="${guest ? "#s=" + guest.token : "#/"}">Zurück</a></p>` : html`<p class="muted">Wird geladen</p>`;
+
+function loginView() {
+  main.innerHTML = html`<div class="login"><div><h1>Anmelden</h1><p class="muted" style="margin-top:10px">Deine Songs, nur für dich und die Leute, mit denen du sie teilst.</p></div>
+    ${api.configured ? html`<form><label class="field"><span>E-Mail</span><input name="mail" type="email" autocomplete="username" required></label><label class="field"><span>Passwort</span><input name="pass" type="password" autocomplete="current-password" required></label>
+      <p class="err" role="alert"></p><button class="btn btn-main">Anmelden</button></form>` : html`<p>Der Server ist noch nicht eingerichtet.</p>`}</div>`;
+  const f = $("form", main);
+  if (f) f.onsubmit = async (e) => {
+    e.preventDefault(); const b = $("button", f); b.disabled = true; $(".err", f).textContent = "";
+    try { await api.login(f.mail.value.trim(), f.pass.value); await reload(); render(); } catch (x) { $(".err", f).textContent = x.message; if (api.loggedIn() && x.status === 403) api.logout(); }
+    b.disabled = false;
+  };
+}
+
+function guestView(sub) {
+  if (guest.data) return guest.data.songs.length === 1 ? pages.song(guest.data.songs[0].id) : sub ? pages.song(sub)
+    : html`<div class="song-top"><div>${cover(songs()[0], true)}</div><div class="song-info"><div><h1>${guest.data.title}</h1><p class="muted">${count(songs().length)}</p></div>
+      ${songs().length ? html`<div class="row-btns"><button class="btn btn-main" data-act="play" data-id="${songs()[0].id}" data-list="all">${icon("play")}Abspielen</button></div>` : ""}</div></div><div class="sec"><ul class="rows">${songs().map((s) => row(s, "all"))}</ul></div>`;
+  if (guest.need) return html`<div class="login"><h1>Passwort eingeben</h1><form id="unlock"><input name="pass" type="password" aria-label="Passwort" required autocomplete="off"><p class="err" role="alert">${guest.error}</p><button class="btn btn-main">Öffnen</button></form></div>`;
+  return guest.error ? html`<div class="login"><h1>Das geht gerade nicht</h1><p class="muted">${guest.error}</p></div>` : html`<p class="muted">Wird geladen</p>`;
+}
+async function openGuest(password) {
+  guest.password = password; guest.error = "";
+  try { guest.data = await call("share_open", { token: guest.token, password }, true); guest.need = false; loadedAt = Date.now(); if (password) sessionStorage.setItem("tapes.pw." + guest.token, password); }
+  catch (e) { guest.need = !!e.needPassword; guest.error = guest.need && !password ? "" : e.message; }
+  render();
+}
+
+// ---------- Wegweiser ----------
+let lastRoute = null;
+function render() {
+  const hash = location.hash.slice(1), share = hash.match(/^s=([\w-]+)(?:\/(.+))?$/);
+  if (share && guest?.token !== share[1]) { P.stop(); guest = { token: share[1] }; setGuest(true); openGuest(sessionStorage.getItem("tapes.pw." + share[1]) ?? undefined); return; }
+  if (!share && guest) { P.stop(); guest = null; setGuest(false); if (api.loggedIn()) background(); }
+  const out = !guest && !api.loggedIn();
+  document.body.classList.toggle("guest", !!guest || out); document.body.classList.toggle("out", out);
+  $(".brand").href = guest ? "#s=" + guest.token : "#/";
+  $("#tabs").hidden = !!guest || out;
+  const [, page = "", arg] = hash.split("/"), name = pages[page] ? page : "library", route = hash;
+  const a = document.activeElement;
+  // Beim stillen Aktualisieren niemanden beim Tippen unterbrechen
+  if (route === lastRoute && (main.contains(a) && a.matches("input:not([type=file]), textarea, select") && (a.value || a.id === "q") || name === "hochladen" && !out && !guest)) { if (a.id === "q") $("#list").innerHTML = listHtml(); return drawPlayer(); }
+  if (out) loginView();
+  else main.innerHTML = guest ? guestView(share[2]) : pages[name](arg);
+  if (!guest && !out && name === "hochladen") up.mount();
+  for (const t of $$("#tabs a")) t.toggleAttribute("aria-current", t.dataset.tab === ({ playlist: "playlists", song: "library" }[name] ?? name));
+  for (const t of $$("#tabs a[aria-current]")) t.setAttribute("aria-current", "page");
+  document.title = guest?.data?.title || (out ? "Newcall Tapes" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", playlists: "Playlists", hochladen: "Hochladen", einstellungen: "Einstellungen" }[name] ?? "Newcall Tapes"));
+  if (route !== lastRoute) { if (lastRoute !== null) main.focus({ preventScroll: true }); scrollTo(0, 0); closeBig(); closeSheet(); }
+  lastRoute = route;
+  drawPlayer();
+}
+
+// ---------- Teilen ----------
+const linkOf = (t) => location.href.split("#")[0] + "#s=" + t;
+async function copy(text) { try { await navigator.clipboard.writeText(text); toast("Link kopiert."); } catch { prompt("Link kopieren:", text); } }
+function shareSheet(kind, id) {
+  const title = kind === "song" ? song(id)?.title : lib.playlists.find((p) => p.id === id)?.title, list = lib.shares.filter((s) => s.target === id);
+  const el = openSheet(html`<div class="stack"><h2>${title} teilen</h2>
+    ${list.map((s) => html`<div class="share" data-id="${s.id}"><code class="cut">${s.active ? linkOf(s.token) : "Link ist ausgeschaltet"}</code>
+      ${s.active ? html`<div class="row-btns">${navigator.share ? html`<button class="btn btn-main" data-do="send">${icon("share")}Senden</button>` : ""}<button class="btn ${navigator.share ? "btn-ghost" : "btn-main"}" data-do="copy">Link kopieren</button></div>` : ""}
+      <label class="check"><input type="checkbox" data-do="active" ${s.active ? "checked" : ""}>Link eingeschaltet</label>
+      <label class="check"><input type="checkbox" data-do="download" ${s.download ? "checked" : ""}>Download erlauben</label>
+      <div class="row-btns"><button class="btn btn-ghost" data-do="pass">${s.locked ? "Passwort ändern" : "Passwort festlegen"}</button><button class="btn btn-danger" data-do="del">Löschen</button></div>
+      <p class="small muted">${s.opens}-mal geöffnet${s.locked ? ", mit Passwort geschützt" : ""}</p></div>`)}
+    <div class="share"><button class="btn ${list.length ? "btn-ghost" : "btn-main"}" data-do="new">${list.length ? "Weiteren Link erstellen" : "Link erstellen"}</button>
+      <p class="small muted">Wer den Link hat, kann ohne Konto zuhören und kommentieren. Sonst ist nichts von dir sichtbar.</p></div></div>`);
+  const again = () => shareSheet(kind, id);
+  el.onclick = async (e) => {
+    const b = e.target.closest("button[data-do]"), s = lib.shares.find((x) => x.id === b?.closest(".share").dataset.id), d = b?.dataset.do;
+    if (!b) return;
+    if (d === "copy") return copy(linkOf(s.token));
+    if (d === "send") return navigator.share({ title, url: linkOf(s.token) }).catch(() => {});
+    if (d === "pass") return form("Passwort für den Link", html`${field("Passwort", "p")}<p class="small muted">Leer lassen, um den Schutz zu entfernen.</p>`, "Speichern", async (f) => { await act("share_update", { id: s.id, password: f.get("p") }); setTimeout(again); });
+    if (d === "del") return form("Link löschen?", html`<p class="muted">Er funktioniert dann für niemanden mehr.</p>`, "Löschen", async () => { await act("share_delete", { id: s.id }); setTimeout(again); }, true);
+    b.disabled = true;
+    try { await act("share_create", { kind, target: id }); again(); } catch (x) { toast(x.message); b.disabled = false; }
+  };
+  el.onchange = async (e) => { const d = e.target.dataset.do; if (!d) return; const on = e.target.checked; try { await act("share_update", { id: e.target.closest(".share").dataset.id, [d]: on }); } catch (x) { toast(x.message); } again(); };
+}
+
+// ---------- Aktionen ----------
+const queueFor = (list, id) => {
+  const ids = list === "lib" ? visible().map((s) => s.id) : list === "all" ? songs().map((s) => s.id) : list === "one" ? [id] : lib.playlists.find((p) => p.id === list)?.songs ?? [id];
+  return [ids.filter(song).map((x) => ({ song: x })), Math.max(0, ids.filter(song).indexOf(id))];
+};
+const pl = (id) => lib.playlists.find((p) => p.id === id);
+const fav = (s) => tryAct("song_update", { id: s.id, fav: !s.fav }, s.fav ? "Kein Favorit mehr." : "Favorit. Wird für offline gespeichert.");
+
+const actions = {
+  toggle: P.toggle, next: P.next, prev: P.prev, big: openBig, small: closeBig,
+  tab: (d) => setTab(d.tab), jump: (d) => P.jump(+d.i), unqueue: (d) => P.removeAt(+d.i),
+  play(d) {
+    if (P.now()?.song.id === d.id && d.list !== "one" && !$(".btn[data-act=play]:focus")) return openBig();
+    P.play(...queueFor(d.list, d.id));
+  },
+  "play-v": (d) => { P.play([{ song: d.id, version: d.v }]); render(); },
+  at(d, el) {
+    const t = el.closest(".talk").dataset;
+    if (P.now()?.version.id === t.version) P.seek(+d.at); else P.play([{ song: t.song, version: t.version }], 0, +d.at);
+  },
+  "fav-filter": () => { filter.fav = !filter.fav; render(); },
+  fav: (d) => fav(song(d.id)),
+  share: (d) => shareSheet(d.kind, d.id),
+  "comment-del": (d) => form("Kommentar löschen?", "", "Löschen", () => act("comment_delete", { id: d.id }), true),
+  logout: () => form("Abmelden?", html`<p class="muted">Offline gespeicherte Songs werden von diesem Gerät entfernt.</p>`, "Abmelden", async () => {
+    P.stop(); api.logout(); store.del("lib"); lib = { songs: [], playlists: [], shares: [], used: 0 }; loaded = false; await offline.clear(); location.hash = "#/"; render();
+  }),
+
+  menu(d) {
+    const s = song(d.id), p = d.pl && pl(d.pl), i = p ? p.songs.indexOf(s.id) : -1;
+    const move = (to) => { const l = [...p.songs]; l.splice(i, 1); if (to >= 0) l.splice(to, 0, s.id); tryAct("playlist_save", { id: p.id, title: p.title, songs: l }); };
+    menu(s.title, [
+      !d.here && { label: "Details und Versionen", run: () => { closeBig(); location.hash = "#/song/" + s.id; } },
+      { label: "Als Nächstes spielen", run: () => { P.addNext({ song: s.id }); toast("Kommt als Nächstes."); } },
+      { label: s.fav ? "Aus Favoriten entfernen" : "Favorit, offline speichern", run: () => fav(s) },
+      { label: "Teilen", run: () => shareSheet("song", s.id) },
+      { label: "Zu Playlist hinzufügen", run: () => addTo(s) },
+      p && i > 0 && { label: "Nach oben", run: () => move(i - 1) }, p && i < p.songs.length - 1 && { label: "Nach unten", run: () => move(i + 1) },
+      p && { label: "Aus Playlist entfernen", run: () => move(-1) },
+      { label: "Angaben bearbeiten", run: () => edit(s) },
+      { label: "Song löschen", bad: true, run: () => form(`„${s.title}“ löschen?`, html`<p class="muted">Alle Versionen, Kommentare und Teilen-Links werden endgültig gelöscht.</p>`, "Endgültig löschen", async () => { await act("song_delete", { id: s.id }); if (location.hash.includes(s.id)) location.hash = "#/"; }, true) },
+    ]);
+  },
+  "v-menu"(d) {
+    const s = song(d.id), v = s.versions.find((x) => x.id === d.v);
+    menu(v.label, [
+      v.id !== s.current && { label: "Als aktuelle Version nehmen", run: () => tryAct("version_update", { id: v.id, current: true }, "Das ist jetzt die aktuelle Version.") },
+      { label: "Umbenennen", run: () => form("Version umbenennen", field("Name", "l", v.label), "Speichern", (f) => act("version_update", { id: v.id, label: f.get("l") })) },
+      s.versions.length > 1 && { label: "Version löschen", bad: true, run: () => form(`„${v.label}“ löschen?`, html`<p class="muted">Die Datei und ihre Kommentare werden endgültig gelöscht.</p>`, "Endgültig löschen", () => act("version_delete", { id: v.id }), true) },
+    ]);
+  },
+  "pl-new": () => form("Neue Playlist", field("Name", "t"), "Erstellen", async (f) => { const r = await act("playlist_save", { title: f.get("t"), songs: [] }); location.hash = "#/playlist/" + r.id; }),
+  "pl-add"(d) {
+    const p = pl(d.id);
+    form("Songs auswählen", html`<div>${lib.songs.map((s) => html`<label class="check"><input type="checkbox" name="s" value="${s.id}" ${p.songs.includes(s.id) ? "checked" : ""}><span class="cut">${s.title}</span></label>`)}</div>`, "Übernehmen", (f) => {
+      const on = f.getAll("s"); return act("playlist_save", { id: p.id, title: p.title, songs: [...p.songs.filter((x) => on.includes(x)), ...on.filter((x) => !p.songs.includes(x))] });
+    });
+  },
+  "pl-menu"(d) {
+    const p = pl(d.id);
+    menu(p.title, [
+      { label: "Umbenennen", run: () => form("Playlist umbenennen", field("Name", "t", p.title), "Speichern", (f) => act("playlist_save", { ...p, title: f.get("t") })) },
+      { label: "Playlist löschen", bad: true, run: () => form(`„${p.title}“ löschen?`, html`<p class="muted">Die Songs bleiben in deiner Bibliothek.</p>`, "Löschen", async () => { await act("playlist_delete", { id: p.id }); location.hash = "#/playlists"; }, true) },
+    ]);
+  },
+};
+function addTo(s) {
+  menu("Zu Playlist hinzufügen", [...lib.playlists.map((p) => ({ label: p.title, run: () => tryAct("playlist_save", { ...p, songs: [...p.songs, s.id] }, "Hinzugefügt.") })),
+    { label: "Neue Playlist", run: () => form("Neue Playlist", field("Name", "t"), "Erstellen", (f) => act("playlist_save", { title: f.get("t"), songs: [s.id] })) }]);
+}
+const edit = (s) => form("Angaben bearbeiten", html`${field("Titel", "title", s.title)}${field("Künstler", "artist", s.artist)}<label class="field"><span>Notizen (siehst nur du)</span><textarea name="notes">${s.notes}</textarea></label>
+  <label class="field"><span>Neues Cover</span><input name="cover" type="file" accept="image/*"></label>`, "Speichern", async (f) => {
+  const file = f.get("cover"), cover = file?.size ? await api.upload("cover", await up.coverJpg(file), "jpg") : undefined;
+  await act("song_update", { id: s.id, title: f.get("title"), artist: f.get("artist"), notes: f.get("notes"), cover });
+});
+
+// ---------- Ereignisse ----------
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) actions[b.dataset.act]?.(b.dataset, b); });
+document.addEventListener("submit", async (e) => {
+  if (e.target.id === "unlock") { e.preventDefault(); return openGuest(e.target.pass.value); }
+  const f = e.target.closest(".say");
+  if (!f) return;
+  e.preventDefault();
+  const t = f.closest(".talk").dataset, at = P.now()?.version.id === t.version ? P.position() : 0, b = $("button", f), body = f.body.value;
+  b.disabled = true;
+  try {
+    if (guest) { store.set("name", f.name.value); await call("share_comment", { token: guest.token, password: guest.password, song: t.song, name: f.name.value, body, at }, true); }
+    else await call("comment_add", { version: t.version, body, at, name: song(t.song).artist });
+    f.body.value = ""; f.body.blur(); document.activeElement?.blur();
+    await reload(); render();
+  } catch (x) { toast(x.message); }
+  b.disabled = false;
+});
+main.addEventListener("input", (e) => {
+  if (e.target.id === "q") { filter.q = e.target.value; $("#list").innerHTML = listHtml(); drawPlayer(); }
+  if (e.target.id === "sort") { filter.sort = e.target.value; store.set("sort", filter.sort); $("#list").innerHTML = listHtml(); drawPlayer(); }
+});
+main.addEventListener("change", (e) => {
+  if (e.target.id !== "newver" || !e.target.files[0]) return;
+  const file = e.target.files[0], s = song(e.target.dataset.id), ready = up.prepare(file); ready.catch(() => {});
+  e.target.value = "";
+  form("Neue Version von „" + s.title + "“", html`${field("Name", "l", "Version " + (s.versions.length + 1))}<p class="small muted">${file.name}</p><div class="prog"><i></i></div>`, "Hochladen", async (f) => {
+    const r = await ready, bar = $("#sheet .prog");
+    const path = await api.upload("audio", r.blob, r.ext, (p) => bar?.style.setProperty("--p", p * 100 + "%"));
+    await act("version_add", { song: s.id, label: f.get("l"), path, size: r.blob.size, duration: r.duration, peaks: r.peaks });
+    toast("Neue Version ist da.");
+  });
+});
+// Dateien auf jede Seite ziehen
+let drag = 0;
+const files = (e) => api.loggedIn() && !guest && e.dataTransfer?.types.includes("Files");
+addEventListener("dragenter", (e) => { if (files(e)) { drag++; document.body.classList.add("dragging"); } });
+addEventListener("dragleave", (e) => { if (files(e) && --drag <= 0) { drag = 0; document.body.classList.remove("dragging"); } });
+addEventListener("dragover", (e) => { if (files(e)) e.preventDefault(); });
+addEventListener("drop", (e) => { if (!files(e)) return; e.preventDefault(); drag = 0; document.body.classList.remove("dragging"); const l = [...e.dataTransfer.files]; if (!location.hash.startsWith("#/hochladen")) { location.hash = "#/hochladen"; setTimeout(() => up.addFiles(l), 50); } else up.addFiles(l); });
+addEventListener("keydown", (e) => { if (e.code === "Space" && !e.target.closest("input, textarea, select, button, a, label")) { e.preventDefault(); P.toggle(); } });
+
+addEventListener("hashchange", render);
+addEventListener("tapes-logout", () => { P.stop(); render(); });
+for (const n of ["online", "offline"]) addEventListener(n, () => { if (n === "online" && (guest ? guest.data : api.loggedIn())) background(); else render(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - loadedAt > 120000 && (guest ? guest.data : api.loggedIn())) background(); });
+
+// iPhone-Startbild: in der Größe dieses Geräts malen (statt 30 fertiger Bilder)
+function splash() {
+  if (!/iPhone|iPad/.test(navigator.userAgent)) return;
+  const img = new Image(), r = devicePixelRatio, c = document.createElement("canvas");
+  img.onload = () => {
+    c.width = screen.width * r; c.height = screen.height * r; const g = c.getContext("2d"), s = 120 * r;
+    g.fillStyle = "#0b0b0c"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, (c.width - s) / 2, (c.height - s) / 2, s, s);
+    const l = document.createElement("link"); l.rel = "apple-touch-startup-image"; l.href = c.toDataURL("image/png"); document.head.append(l);
+  };
+  img.src = "icon-512.png";
+}
+
+// ---------- Start ----------
+P.setup({ lookup: song, refresh: reload, notify: drawPlayer, tick });
+up.onDone(async (all) => { await reload(); if (all && location.hash.startsWith("#/hochladen")) location.hash = "#/"; else render(); });
+await offline.init().catch(() => {});
+render();
+if (!guest && api.loggedIn()) background();
+splash();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

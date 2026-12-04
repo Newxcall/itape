@@ -1,0 +1,109 @@
+// Bausteine, die auf mehreren Seiten vorkommen: Cover, Wellenform, Kommentare, Mini-Player und großer Player.
+import { full } from "./api.js";
+import * as P from "./player.js";
+import { $, $$, html, icon, time, store } from "./util.js";
+
+const bars = (peaks, w = 2, gap = 1) => peaks.map((p, i) => `M${i * (w + gap)} ${50 - p / 2}h${w}v${p}h-${w}z`).join("");
+
+// Ohne Bild zeigt das Cover ein Stück der eigenen Wellenform.
+export function cover(song, big = false) {
+  if (song?.coverUrl) return html`<span class="cover"><img src="${full(song.coverUrl)}" alt="" ${big ? "" : "loading=lazy"}></span>`;
+  const p = song?.versions[0]?.peaks ?? [], few = [0.2, 0.35, 0.5, 0.65, 0.8].map((x) => Math.max(16, p[Math.floor(p.length * x)] ?? 40));
+  return html`<span class="cover"><svg viewBox="0 0 26 100" preserveAspectRatio="none" aria-hidden="true"><path d="${bars(few, 3.6, 2)}"/></svg></span>`;
+}
+
+export function wave(song, v, marks = true) {
+  const p = v.peaks.length ? v.peaks : Array(140).fill(12), d = bars(p), box = `0 0 ${p.length * 3 - 1} 100`;
+  const svg = (c) => html`<svg class="${c}" viewBox="${box}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}"/></svg>`;
+  return html`<div class="wave" data-song="${song.id}" data-version="${v.id}" data-len="${v.duration}" role="slider" tabindex="0" aria-label="Stelle im Song" aria-valuemin="0" aria-valuemax="${Math.round(v.duration)}" aria-valuenow="0">
+    ${svg("")}${svg("done")}${marks && v.duration ? song.comments.filter((c) => c.version === v.id).map((c) => html`<i style="left:${(c.at / v.duration) * 100}%"></i>`) : ""}</div>`;
+}
+
+export function comments(song, v, canDelete) {
+  const list = song.comments.filter((c) => c.version === v.id);
+  return html`<div class="talk" data-song="${song.id}" data-version="${v.id}">
+    ${list.length ? html`<ul class="comments">${list.map((c) => html`<li><button class="at num" data-act="at" data-at="${c.at}" aria-label="Zu ${time(c.at)} springen">${time(c.at)}</button><p><b>${c.name}</b> ${c.body}</p>
+      ${canDelete ? html`<button class="icon" data-act="comment-del" data-id="${c.id}" aria-label="Kommentar löschen">${icon("x")}</button>` : ""}</li>`)}</ul>` : ""}
+    <form class="say">${canDelete ? "" : html`<input name="name" placeholder="Dein Name" aria-label="Dein Name" maxlength="40" required value="${store.get("name", "")}">`}
+      <input name="body" placeholder="Kommentar bei 0:00" aria-label="Kommentar" maxlength="500" required autocomplete="off"><button class="btn btn-ghost">Senden</button></form>
+    ${canDelete ? html`<p class="small muted" style="margin-top:8px">Kommentare sehen auch alle, mit denen du den Song teilst.</p>` : ""}</div>`;
+}
+
+// ---------- Player-Anzeigen ----------
+const mini = $("#mini"), big = $("#player");
+let tab = "queue", guest = false, miniKey = "";
+export const setGuest = (g) => { guest = g; };
+
+export function drawPlayer() {
+  const t = P.now(), playing = P.state.playing;
+  mini.hidden = !t;
+  if (!t) { miniKey = ""; if (big.open) big.close(); return; }
+  const { song, version: v } = t, key = [song.id, v.id, song.title, song.artist, song.coverUrl?.split("?")[0]].join();
+  if (key !== miniKey) {
+    miniKey = key;
+    mini.innerHTML = html`<button class="what" data-act="big" aria-label="Player öffnen">${cover(song, true)}<span style="min-width:0"><b class="cut">${song.title}</b><span class="sub cut">${song.artist || v.label}</span></span></button>
+      <button class="icon only-wide" data-act="prev" aria-label="Zurück">${icon("prev")}</button><button class="icon" data-act="toggle"></button><button class="icon" data-act="next" aria-label="Weiter">${icon("next")}</button>
+      <div class="mid num"><span class="t-now"></span>${wave(song, v, false)}<span>${time(v.duration)}</span><input class="vol" type="range" min="0" max="1" step="0.01" value="${P.volume()}" aria-label="Lautstärke"></div><span class="bar"></span>`;
+  }
+  if (big.open) drawBig();
+  for (const b of $$('[data-act="toggle"]')) { b.innerHTML = icon(playing ? "pause" : "play"); b.setAttribute("aria-label", playing ? "Pause" : "Abspielen"); }
+  for (const r of $$(".row[data-song]")) r.classList.toggle("now", r.dataset.song === song.id);
+  tick();
+}
+
+export function openBig() { tab = "queue"; if (!big.open) big.showModal(); big.scrollTop = 0; drawPlayer(); }
+export const closeBig = () => { if (big.open) big.close(); };
+export function setTab(t) { tab = t; drawPlayer(); }
+
+function drawBig() {
+  // Wer gerade einen Kommentar schreibt, wird nicht unterbrochen
+  const a = document.activeElement;
+  if (big.contains(a) && a.matches(".say input") && a.value) return;
+  const { song, version: v } = P.now(), q = P.state.queue, up = q.slice(P.state.index + 1);
+  big.innerHTML = html`<div class="in"><div class="bar-top"><button class="icon" data-act="small" aria-label="Player schließen">${icon("close")}</button>
+      ${guest ? "" : html`<button class="icon" data-act="menu" data-id="${song.id}" aria-label="Mehr">${icon("more")}</button>`}</div>
+    <div class="big">${cover(song, true)}</div>
+    <div><p class="title">${song.title}</p><p class="muted">${[song.artist, song.versions.length > 1 || v.label !== "Version 1" ? v.label : ""].filter(Boolean).join(" · ")}</p>
+      <div style="margin-top:18px">${wave(song, v)}<div class="times num"><span class="t-now"></span><span>${time(v.duration)}</span></div></div>
+      <div class="controls" style="margin-top:14px"><button class="icon" data-act="prev" aria-label="Zurück">${icon("prev")}</button><button class="icon play" data-act="toggle"></button><button class="icon" data-act="next" aria-label="Weiter">${icon("next")}</button></div></div>
+    <div><div class="seg" role="tablist"><button role="tab" data-act="tab" data-tab="queue" aria-selected="${tab === "queue"}">Als Nächstes</button>
+        <button role="tab" data-act="tab" data-tab="talk" aria-selected="${tab === "talk"}">Kommentare</button></div>
+      <div style="padding-top:12px">${tab === "talk" ? comments(song, v, !guest) : up.length
+        ? html`<ul class="rows" style="border:0">${up.map((i, n) => { const r = P.resolve(i); return r && html`<li class="row"><button class="open" data-act="jump" data-i="${P.state.index + 1 + n}">${cover(r.song)}<span style="min-width:0"><b class="cut">${r.song.title}</b><span class="sub cut">${r.song.artist}</span></span></button>
+            <button class="icon" data-act="unqueue" data-i="${P.state.index + 1 + n}" aria-label="${r.song.title} aus der Warteschlange nehmen">${icon("x")}</button></li>`; })}</ul>`
+        : html`<p class="muted">Danach kommt nichts mehr.</p>`}</div></div></div>`;
+}
+
+// Läuft mehrmals pro Sekunde: nur Fortschritt anzeigen, nichts neu aufbauen
+export function tick() {
+  const t = P.now(), pos = P.position(), dur = P.duration(), pc = dur ? Math.min(100, (pos / dur) * 100) : 0;
+  for (const w of $$(".wave")) {
+    const on = t && w.dataset.version === t.version.id;
+    if (w.dataset.drag) continue;
+    w.style.setProperty("--p", on ? pc + "%" : "0%");
+    w.setAttribute("aria-valuenow", on ? Math.round(pos) : 0); w.setAttribute("aria-valuetext", time(on ? pos : 0));
+  }
+  for (const e of $$(".t-now")) e.textContent = time(pos);
+  mini.style.setProperty("--p", pc + "%");
+  for (const f of $$(".talk")) { const i = $("[name=body]", f); if (i) i.placeholder = "Kommentar bei " + time(t?.version.id === f.dataset.version ? pos : 0); }
+}
+
+// Spulen auf der Wellenform: ziehen, tippen oder Pfeiltasten. Läuft der Song noch nicht, startet er dort.
+export function seekWave(w, frac) {
+  const at = frac * (+w.dataset.len || P.duration()), t = P.now();
+  if (t?.version.id === w.dataset.version) P.seek(at); else P.play([{ song: w.dataset.song, version: w.dataset.version }], 0, at);
+}
+document.addEventListener("pointerdown", (e) => {
+  const w = e.target.closest?.(".wave");
+  if (!w || e.button) return;
+  const r = w.getBoundingClientRect(), f = (x) => Math.max(0, Math.min(1, (x.clientX - r.left) / r.width));
+  w.dataset.drag = 1; w.setPointerCapture(e.pointerId); w.style.setProperty("--p", f(e) * 100 + "%");
+  const move = (x) => w.style.setProperty("--p", f(x) * 100 + "%");
+  const end = (x) => { delete w.dataset.drag; w.removeEventListener("pointermove", move); w.removeEventListener("pointerup", end); w.removeEventListener("pointercancel", end); if (x.type === "pointerup") seekWave(w, f(x)); else tick(); };
+  w.addEventListener("pointermove", move); w.addEventListener("pointerup", end); w.addEventListener("pointercancel", end);
+});
+document.addEventListener("keydown", (e) => {
+  const w = e.target.closest?.(".wave"), step = { ArrowRight: 5, ArrowLeft: -5 }[e.key];
+  if (w && step && P.now()?.version.id === w.dataset.version) { e.preventDefault(); P.seek(Math.max(0, P.position() + step)); }
+});
+document.addEventListener("input", (e) => { if (e.target.matches?.(".vol")) P.volume(+e.target.value); });

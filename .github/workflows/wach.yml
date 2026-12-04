@@ -1,0 +1,18 @@
+# Ruft den Server alle zwei Tage auf, damit Supabase das Gratis-Projekt nicht anhält.
+name: Server wach halten
+on:
+  schedule:
+    - cron: "17 5 */2 * *"
+  workflow_dispatch:
+permissions:
+  actions: write
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -sS --fail --retry 3 --max-time 60 -X POST https://bqbcixohprobbsrpsjlm.supabase.co/functions/v1/tapes -d '{"action":"ping"}'
+      # GitHub schaltet Zeitpläne nach 60 Tagen ohne Änderungen ab; das verlängert sie.
+      - if: always()
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/wach.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
