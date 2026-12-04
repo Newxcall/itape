@@ -33,14 +33,26 @@ async function act(action, body) { const r = await call(action, body); await rel
 const tryAct = (action, body, msg) => act(action, body).then(() => msg && toast(msg), (e) => toast(e.message));
 
 // ---------- Seiten ----------
-const row = (s, list, extra = "") => {
-  const v = currentOf(s), here = offline.saved.has(v.id);
-  return html`<li class="row ${!navigator.onLine && !here ? "off" : ""}" data-song="${s.id}"><button class="open" data-act="play" data-id="${s.id}" data-list="${list}">${cover(s)}
-    <span style="min-width:0"><b class="cut">${s.title}</b><span class="sub cut">${[s.artist, s.versions.length > 1 ? v.label : ""].filter(Boolean).join(" · ")}</span></span>
-    <span class="end num">${here ? html`<span role="img" aria-label="Offline gespeichert" title="Offline gespeichert">${icon("down")}</span>` : ""}${v.duration ? time(v.duration) : ""}</span></button>
+const day = (t) => new Date(t * 1000).toLocaleDateString("de-DE", { day: "numeric", month: "short", year: new Date(t * 1000).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+const length = (sec) => { const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60; return h ? `${h} Std. ${m} Min.` : m ? `${m} Min. ${Math.floor(sec % 60)} Sek.` : `${Math.floor(sec)} Sek.`; };
+// Zeile in einer Liste. Mit Nummer (in Playlists) steht vorn die Nummer, sonst das Cover.
+const row = (s, list, extra = "", n = 0) => {
+  const v = currentOf(s), here = offline.saved.has(v.id), shared = !guest && lib.shares.some((x) => x.active && x.target === s.id);
+  return html`<li class="row ${!navigator.onLine && !here ? "off" : ""}" data-song="${s.id}"><button class="open ${n ? "nr" : ""}" data-act="play" data-id="${s.id}" data-list="${list}">${n ? html`<span class="no num">${n}</span>` : cover(s)}
+    <span style="min-width:0"><b class="cut">${s.title}</b><span class="sub cut num">${[n ? "" : s.artist, guest ? "" : day(s.created), v.duration ? time(v.duration) : ""].filter(Boolean).join(" · ")}</span></span>
+    <span class="end">${here ? html`<span role="img" aria-label="Offline gespeichert" title="Offline gespeichert">${icon("down")}</span>` : ""}${shared ? html`<span role="img" aria-label="Geteilt" title="Geteilt">${icon("globe")}</span>` : ""}</span></button>
     ${guest ? html`<a class="icon" href="#s=${guest.token}/${s.id}" aria-label="${s.title} öffnen"><svg style="transform:scaleX(-1)"><use href="#i-back"/></svg></a>`
       : html`<button class="icon" data-act="menu" data-id="${s.id}" ${extra} aria-label="Mehr zu ${s.title}">${icon("more")}</button>`}</li>`;
 };
+// Kachel auf der Startseite: Cover mit Abspielknopf, darunter Titel, Künstler und die drei Punkte
+const tile = (o) => html`<li class="tile"><a href="${o.href}">${cover(o.song)}<b class="cut">${o.title}</b><span class="sub cut">${o.sub}</span></a>
+  ${o.song ? html`<button class="go" data-act="play" data-id="${o.song.id}" data-list="${o.list}" aria-label="${o.title} abspielen">${icon("play")}</button>` : ""}
+  <button class="dots" data-act="${o.menu}" data-id="${o.id}" aria-label="Mehr zu ${o.title}">${icon("more")}</button></li>`;
+const loose = () => { const used = new Set(lib.playlists.flatMap((p) => p.songs)); return lib.songs.filter((s) => !used.has(s.id)); };
+// Aufbau von Playlist und Song: links das Cover, rechts Titel, Abspielknopf und Inhalt
+const split = (s, title, sub, buttons, body) => html`<div class="split"><div class="art">${cover(s, true)}</div><div class="side"><div class="song-info"><div style="min-width:0"><h1>${title}</h1><p class="sub">${sub}</p></div><div class="acts">${buttons}</div></div>${body}</div></div>`;
+const playBtn = (id, list) => html`<button class="playbtn" data-act="play" data-id="${id}" data-list="${list}" aria-label="Abspielen">${icon("play")}</button>`;
+const shuffleBtn = (list) => html`<button class="icon" data-act="shuffle" data-list="${list}" aria-label="Zufällig abspielen">${icon("shuffle")}</button>`;
 
 function visible() {
   const q = filter.q.trim().toLowerCase(), by = { titel: (a, b) => a.title.localeCompare(b.title, "de"), kuenstler: (a, b) => a.artist.localeCompare(b.artist, "de") || a.title.localeCompare(b.title, "de"), alt: (a, b) => a.created - b.created }[filter.sort];
@@ -54,60 +66,55 @@ const listHtml = () => {
 
 const pages = {
   library() {
-    if (!lib.songs.length) return html`<div class="head"><h1>Bibliothek</h1></div>${loaded ? html`<div class="empty"><h2>Noch keine Songs</h2><p class="muted">Lade deinen ersten Song hoch. Am PC geht das per Ziehen und Ablegen.</p><a class="btn btn-main" href="#/hochladen">Song hochladen</a></div>` : html`<p class="muted">Wird geladen</p>`}`;
-    return html`<div class="head"><h1>Bibliothek</h1><button class="btn btn-ghost" data-act="fav-filter" aria-pressed="${filter.fav}">${filter.fav ? "Alle Songs" : "Nur Favoriten"}</button></div>
-      <div class="filter"><input id="q" type="search" placeholder="Suchen" aria-label="Suchen" value="${filter.q}"><select id="sort" aria-label="Sortieren">
-        ${[["neu", "Neueste"], ["alt", "Älteste"], ["titel", "Titel"], ["kuenstler", "Künstler"]].map(([k, n]) => html`<option value="${k}" ${filter.sort === k ? "selected" : ""}>${n}</option>`)}</select></div>
-      <div id="list">${listHtml()}</div>`;
+    if (!lib.songs.length && !lib.playlists.length) return loaded ? html`<div class="blank"><h1>Noch keine Songs</h1><p class="muted">Lade deinen ersten Song hoch. Am PC kannst du ihn einfach ins Fenster ziehen.</p></div>` : html`<p class="muted blank">Wird geladen</p>`;
+    return html`<h1 class="sr">Bibliothek</h1><ul class="tiles">
+      ${lib.playlists.map((p) => { const first = p.songs.map(song).find(Boolean); return tile({ id: p.id, title: p.title, sub: first?.artist || count(p.songs.length), song: first, href: "#/playlist/" + p.id, list: p.id, menu: "pl-menu" }); })}
+      ${loose().map((s) => tile({ id: s.id, title: s.title, sub: s.artist || currentOf(s).label, song: s, href: "#/song/" + s.id, list: "loose", menu: "menu" }))}</ul>`;
   },
 
-  playlists() {
-    return html`<div class="head"><h1>Playlists</h1><button class="btn btn-main" data-act="pl-new">Neue Playlist</button></div>
-      ${lib.playlists.length ? html`<div class="tiles">${lib.playlists.map((p) => html`<a class="tile" href="#/playlist/${p.id}">${cover(song(p.songs[0]))}<b class="cut">${p.title}</b><span class="small muted">${count(p.songs.length)}</span></a>`)}</div>`
-        : html`<div class="empty"><h2>Noch keine Playlist</h2><p class="muted">Fasse Songs zu einer EP, einem Album oder einem Projekt zusammen.</p></div>`}`;
+  songs() {
+    return html`<div class="page"><div class="head"><h1>Alle Songs</h1><button class="btn btn-ghost" data-act="fav-filter" aria-pressed="${filter.fav}">${filter.fav ? "Alle Songs" : "Nur Favoriten"}</button></div>
+      <div class="filter"><input id="q" type="search" placeholder="Suchen" aria-label="Suchen" value="${filter.q}"><select id="sort" aria-label="Sortieren">
+        ${[["neu", "Neueste"], ["alt", "Älteste"], ["titel", "Titel"], ["kuenstler", "Künstler"]].map(([k, n]) => html`<option value="${k}" ${filter.sort === k ? "selected" : ""}>${n}</option>`)}</select></div>
+      <div id="list">${listHtml()}</div></div>`;
   },
 
   playlist(id) {
     const p = lib.playlists.find((x) => x.id === id);
     if (!p) return missing();
     const list = p.songs.map(song).filter(Boolean);
-    return html`<a class="back" href="#/playlists">${icon("back")}Playlists</a>
-      <div class="song-top"><div>${cover(list[0], true)}</div><div class="song-info"><div><h1>${p.title}</h1><p class="muted">${count(list.length)}, ${time(list.reduce((a, s) => a + currentOf(s).duration, 0))}</p></div>
-        <div class="row-btns">${list.length ? html`<button class="btn btn-main" data-act="play" data-id="${list[0].id}" data-list="${id}">${icon("play")}Abspielen</button>` : ""}
-          <button class="btn btn-ghost" data-act="share" data-kind="playlist" data-id="${id}">${icon("share")}Teilen</button><button class="icon" data-act="pl-menu" data-id="${id}" aria-label="Mehr">${icon("more")}</button></div></div></div>
-      <div class="sec">${list.length ? html`<ul class="rows">${list.map((s) => row(s, id, html`data-pl="${id}"`))}</ul>` : ""}
-        <p style="margin-top:18px"><button class="btn btn-ghost" data-act="pl-add" data-id="${id}">Songs auswählen</button></p></div>`;
+    return split(list[0], p.title, [list[0]?.artist, count(list.length), length(list.reduce((a, s) => a + currentOf(s).duration, 0))].filter(Boolean).join(" · "),
+      list.length ? html`${shuffleBtn(id)}${playBtn(list[0].id, id)}` : "",
+      html`<button class="wide" data-act="pl-add" data-id="${id}">${icon("plus")}Songs hinzufügen</button>
+        <ul class="rows">${list.map((s, i) => row(s, id, html`data-pl="${id}"`, i + 1))}</ul>`);
   },
 
   song(id) {
     const s = song(id);
     if (!s) return missing();
     const now = P.now(), v = (now?.song.id === id && now.version) || currentOf(s);
-    return html`${guest ? guest.data.songs.length > 1 ? html`<a class="back" href="#s=${guest.token}">${icon("back")}${guest.data.title}</a>` : "" : html`<a class="back" href="#/">${icon("back")}Bibliothek</a>`}
-      <div class="song-top"><div>${cover(s, true)}</div><div class="song-info"><div><h1>${s.title}</h1><p class="muted">${[s.artist, s.versions.length > 1 || v.label !== "Version 1" ? v.label : ""].filter(Boolean).join(" · ")}</p></div>
-        <div class="row-btns"><button class="btn btn-main" data-act="play" data-id="${id}" data-list="one">${icon("play")}Abspielen</button>
-          ${guest ? guest.data.download && v.url ? html`<a class="btn btn-ghost" href="${api.full(v.url)}&download=${encodeURIComponent(s.title + "." + v.ext)}">${icon("down")}Laden</a>` : ""
-            : html`<button class="btn btn-ghost" data-act="share" data-kind="song" data-id="${id}">${icon("share")}Teilen</button>
-              <button class="icon ${s.fav ? "on" : ""}" data-act="fav" data-id="${id}" aria-pressed="${s.fav}" aria-label="Favorit, offline speichern">${icon("heart")}</button>
-              <button class="icon" data-act="menu" data-id="${id}" data-here="1" aria-label="Mehr">${icon("more")}</button>`}</div></div></div>
-      <div class="sec">${wave(s, v)}</div>
+    return split(s, s.title, [s.artist, s.versions.length > 1 || v.label !== "Version 1" ? v.label : "", guest ? "" : day(s.created)].filter(Boolean).join(" · "),
+      html`${guest ? guest.data.download && v.url ? html`<a class="icon" aria-label="Herunterladen" title="Herunterladen" href="${api.full(v.url)}&download=${encodeURIComponent(s.title + "." + v.ext)}">${icon("down")}</a>` : ""
+        : html`<button class="icon ${s.fav ? "on" : ""}" data-act="fav" data-id="${id}" aria-pressed="${s.fav}" aria-label="Favorit, offline speichern">${icon("heart")}</button>`}${playBtn(id, "one")}`,
+      html`<div style="margin-top:22px">${wave(s, v)}<div class="times num"><span>${time(v.duration)}</span></div></div>
       ${s.notes ? html`<section class="sec"><h2>Notizen</h2><p class="notes">${s.notes}</p></section>` : ""}
       <section class="sec"><h2>Kommentare</h2>${comments(s, v, !guest)}</section>
-      ${guest ? "" : html`<section class="sec"><div class="sec-head"><h2>Versionen</h2><label class="btn btn-ghost"><input class="sr" type="file" id="newver" data-id="${id}" accept="${up.ACCEPT}">Neue Version</label></div>
-        <ul class="rows">${s.versions.map((x) => html`<li class="row"><button class="open" style="grid-template-columns:minmax(0,1fr) auto" data-act="play-v" data-id="${id}" data-v="${x.id}"><span style="min-width:0"><b class="cut">${x.label}</b><span class="sub">${new Date(x.created * 1000).toLocaleDateString("de-DE")}, ${mb(x.size)}</span></span>
-          <span class="end num">${x.id === s.current ? "Aktuell" : ""} ${time(x.duration)}</span></button><button class="icon" data-act="v-menu" data-id="${id}" data-v="${x.id}" aria-label="Mehr zu ${x.label}">${icon("more")}</button></li>`)}</ul>
-        <p class="small muted" style="margin-top:10px">Teilen-Links spielen immer die aktuelle Version.</p></section>`}`;
+      ${guest ? "" : html`<section class="sec"><h2>Versionen</h2><label class="wide"><input class="sr" type="file" id="newver" data-id="${id}" accept="${up.ACCEPT}">${icon("plus")}Neue Version</label>
+        <ul class="rows">${s.versions.map((x, i) => html`<li class="row"><button class="open nr" data-act="play-v" data-id="${id}" data-v="${x.id}"><span class="no num">${s.versions.length - i}</span><span style="min-width:0"><b class="cut">${x.label}</b><span class="sub num">${day(x.created)} · ${time(x.duration)} · ${mb(x.size)}</span></span>
+          <span class="end">${x.id === s.current ? "Aktuell" : ""}</span></button><button class="icon" data-act="v-menu" data-id="${id}" data-v="${x.id}" aria-label="Mehr zu ${x.label}">${icon("more")}</button></li>`)}</ul>
+        <p class="small muted" style="margin-top:10px">Teilen-Links spielen immer die aktuelle Version.</p></section>`}`);
   },
 
-  hochladen: () => up.view(),
+  hochladen: () => html`<div class="page">${up.view()}</div>`,
 
   einstellungen() {
     const GB = 1073741824, ios = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;
-    return html`<div class="head"><h1>Einstellungen</h1></div>
+    return html`<div class="page"><div class="head"><h1>Einstellungen</h1></div>
       <section><h2>Speicher</h2><p class="muted" style="margin:8px 0 12px">${mb(lib.used)} von 1024 MB belegt, ${count(lib.songs.length)}.</p><div class="prog" style="--p:${Math.min(100, (lib.used / GB) * 100)}%"><i></i></div></section>
       <section class="sec"><h2>Offline</h2><p class="muted" style="margin-top:8px">${offline.saved.size ? count(offline.saved.size) + " auf diesem Gerät gespeichert." : "Noch nichts gespeichert."} Favoriten lädt die App von selbst herunter.</p></section>
       ${ios ? html`<section class="sec"><h2>Als App installieren</h2><p class="muted" style="margin-top:8px">In Safari unten auf Teilen tippen, dann auf „Zum Home-Bildschirm“.</p></section>` : ""}
-      <section class="sec"><h2>Konto</h2><p class="muted" style="margin:8px 0 14px">${api.email()}</p><button class="btn btn-ghost" data-act="logout">Abmelden</button></section>`;
+      <section class="sec"><h2>Konto</h2><p class="muted" style="margin:8px 0 14px">${api.email()}</p><button class="btn btn-ghost" data-act="logout">Abmelden</button></section>
+      <section class="sec"><h2>Design</h2><div class="row-btns" style="margin-top:12px">${[["dark", "Dunkel"], ["light", "Hell"]].map(([k, n]) => html`<button class="btn btn-ghost" data-act="theme" data-t="${k}" aria-pressed="${NCTheme.get() === k}">${n}</button>`)}</div></section></div>`;
   },
 };
 const count = (n) => n === 1 ? "1 Song" : n + " Songs";
@@ -127,8 +134,7 @@ function loginView() {
 
 function guestView(sub) {
   if (guest.data) return guest.data.songs.length === 1 ? pages.song(guest.data.songs[0].id) : sub ? pages.song(sub)
-    : html`<div class="song-top"><div>${cover(songs()[0], true)}</div><div class="song-info"><div><h1>${guest.data.title}</h1><p class="muted">${count(songs().length)}</p></div>
-      ${songs().length ? html`<div class="row-btns"><button class="btn btn-main" data-act="play" data-id="${songs()[0].id}" data-list="all">${icon("play")}Abspielen</button></div>` : ""}</div></div><div class="sec"><ul class="rows">${songs().map((s) => row(s, "all"))}</ul></div>`;
+    : split(songs()[0], guest.data.title, count(songs().length), songs().length ? html`${shuffleBtn("all")}${playBtn(songs()[0].id, "all")}` : "", html`<ul class="rows" style="margin-top:14px">${songs().map((s, i) => row(s, "all", "", i + 1))}</ul>`);
   if (guest.need) return html`<div class="login"><h1>Passwort eingeben</h1><form id="unlock"><input name="pass" type="password" aria-label="Passwort" required autocomplete="off"><p class="err" role="alert">${guest.error}</p><button class="btn btn-main">Öffnen</button></form></div>`;
   return guest.error ? html`<div class="login"><h1>Das geht gerade nicht</h1><p class="muted">${guest.error}</p></div>` : html`<p class="muted">Wird geladen</p>`;
 }
@@ -139,6 +145,21 @@ async function openGuest(password) {
   render();
 }
 
+// ---------- Kopfzeile ----------
+function bar(name, arg, out, sub) {
+  const b = (act, ic, label, id = "", more = "") => html`<button class="icon sq" data-act="${act}" data-id="${id}" ${more} aria-label="${label}" title="${label}">${icon(ic)}</button>`;
+  const back = (href, label) => html`<a class="icon sq" href="${href}" aria-label="${label}" title="${label}">${icon("back")}</a>`, brand = html`<a class="brand" href="${guest ? "#s=" + guest.token : "#/"}">iTape</a>`;
+  const search = b("search", "search", "Suchen");
+  let l = brand, r = "";
+  if (guest) { if (sub && guest.data?.songs.length > 1) l = back("#s=" + guest.token, "Zurück zu " + guest.data.title); }
+  else if (!out) {
+    if (name === "library") { l = html`${b("nav", "menu", "Menü")}${brand}`; r = html`${search}<a class="icon sq" href="#/einstellungen" aria-label="Einstellungen" title="Einstellungen">${icon("set")}</a>`; }
+    else l = back("#/", "Zurück zur Bibliothek");
+    if ((name === "song" || name === "playlist") && (name === "song" ? song(arg) : pl(arg))) r = html`${b("share", "link", "Teilen", arg, html`data-kind="${name}"`)}${search}${b(name === "song" ? "menu" : "pl-menu", "more", "Mehr", arg, html`data-here="1"`)}`;
+  }
+  $("#bar").innerHTML = html`<div>${l}</div><div>${r}</div>`;
+}
+
 // ---------- Wegweiser ----------
 let lastRoute = null;
 function render() {
@@ -147,18 +168,16 @@ function render() {
   if (!share && guest) { P.stop(); guest = null; setGuest(false); if (api.loggedIn()) background(); }
   const out = !guest && !api.loggedIn();
   document.body.classList.toggle("guest", !!guest || out); document.body.classList.toggle("out", out);
-  $(".brand").href = guest ? "#s=" + guest.token : "#/";
-  $("#tabs").hidden = !!guest || out;
   const [, page = "", arg] = hash.split("/"), name = pages[page] ? page : "library", route = hash;
   const a = document.activeElement;
   // Beim stillen Aktualisieren niemanden beim Tippen unterbrechen
   if (route === lastRoute && (main.contains(a) && a.matches("input:not([type=file]), textarea, select") && (a.value || a.id === "q") || name === "hochladen" && !out && !guest)) { if (a.id === "q") $("#list").innerHTML = listHtml(); return drawPlayer(); }
+  bar(name, arg, out, share?.[2]);
+  $("#add").hidden = !!guest || out || name !== "library";
   if (out) loginView();
   else main.innerHTML = guest ? guestView(share[2]) : pages[name](arg);
   if (!guest && !out && name === "hochladen") up.mount();
-  for (const t of $$("#tabs a")) t.toggleAttribute("aria-current", t.dataset.tab === ({ playlist: "playlists", song: "library" }[name] ?? name));
-  for (const t of $$("#tabs a[aria-current]")) t.setAttribute("aria-current", "page");
-  document.title = guest?.data?.title || (out ? "iTape" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", playlists: "Playlists", hochladen: "Hochladen", einstellungen: "Einstellungen" }[name] ?? "iTape"));
+  document.title = guest?.data?.title || (out ? "iTape" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", songs: "Alle Songs", hochladen: "Hochladen", einstellungen: "Einstellungen" }[name] ?? "iTape"));
   if (route !== lastRoute) { if (lastRoute !== null) main.focus({ preventScroll: true }); scrollTo(0, 0); closeBig(); closeSheet(); }
   lastRoute = route;
   drawPlayer();
@@ -194,7 +213,7 @@ function shareSheet(kind, id) {
 
 // ---------- Aktionen ----------
 const queueFor = (list, id) => {
-  const ids = list === "lib" ? visible().map((s) => s.id) : list === "all" ? songs().map((s) => s.id) : list === "one" ? [id] : lib.playlists.find((p) => p.id === list)?.songs ?? [id];
+  const ids = list === "lib" ? visible().map((s) => s.id) : list === "all" ? songs().map((s) => s.id) : list === "one" ? [id] : list === "loose" ? loose().map((s) => s.id) : lib.playlists.find((p) => p.id === list)?.songs ?? [id];
   return [ids.filter(song).map((x) => ({ song: x })), Math.max(0, ids.filter(song).indexOf(id))];
 };
 const pl = (id) => lib.playlists.find((p) => p.id === id);
@@ -203,8 +222,8 @@ const fav = (s) => tryAct("song_update", { id: s.id, fav: !s.fav }, s.fav ? "Kei
 const actions = {
   toggle: P.toggle, next: P.next, prev: P.prev, big: openBig, small: closeBig,
   tab: (d) => setTab(d.tab), jump: (d) => P.jump(+d.i), unqueue: (d) => P.removeAt(+d.i),
-  play(d) {
-    if (P.now()?.song.id === d.id && d.list !== "one" && !$(".btn[data-act=play]:focus")) return openBig();
+  play(d, el) {
+    if (P.now()?.song.id === d.id && d.list !== "one" && !el.matches(".playbtn, .go")) return openBig();
     P.play(...queueFor(d.list, d.id));
   },
   "play-v": (d) => { P.play([{ song: d.id, version: d.v }]); render(); },
@@ -212,6 +231,15 @@ const actions = {
     const t = el.closest(".talk").dataset;
     if (P.now()?.version.id === t.version) P.seek(+d.at); else P.play([{ song: t.song, version: t.version }], 0, +d.at);
   },
+  shuffle(d) {
+    const [q] = queueFor(d.list);
+    for (let i = q.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; }
+    if (q.length) P.play(q);
+  },
+  search() { location.hash = "#/songs"; render(); $("#q").focus(); },
+  theme(d) { NCTheme.set(d.t); render(); },
+  nav: () => menu("iTape", [["Bibliothek", "#/"], ["Alle Songs", "#/songs"], ["Hochladen", "#/hochladen"], ["Einstellungen", "#/einstellungen"]].map(([label, h]) => ({ label, run: () => { up.into(null); location.hash = h; } }))),
+  add: () => menu("Hinzufügen", [{ label: "Songs hochladen", run: () => { up.into(null); location.hash = "#/hochladen"; } }, { label: "Neue Playlist", run: () => actions["pl-new"]() }]),
   "fav-filter": () => { filter.fav = !filter.fav; render(); },
   fav: (d) => fav(song(d.id)),
   share: (d) => shareSheet(d.kind, d.id),
@@ -246,6 +274,10 @@ const actions = {
   "pl-new": () => form("Neue Playlist", field("Name", "t"), "Erstellen", async (f) => { const r = await act("playlist_save", { title: f.get("t"), songs: [] }); location.hash = "#/playlist/" + r.id; }),
   "pl-add"(d) {
     const p = pl(d.id);
+    menu("Songs hinzufügen", [{ label: "Neue Songs hochladen", run: () => { up.into(p); location.hash = "#/hochladen"; } }, lib.songs.length && { label: "Aus der Bibliothek wählen", run: () => actions["pl-pick"](d) }]);
+  },
+  "pl-pick"(d) {
+    const p = pl(d.id);
     form("Songs auswählen", html`<div>${lib.songs.map((s) => html`<label class="check"><input type="checkbox" name="s" value="${s.id}" ${p.songs.includes(s.id) ? "checked" : ""}><span class="cut">${s.title}</span></label>`)}</div>`, "Übernehmen", (f) => {
       const on = f.getAll("s"); return act("playlist_save", { id: p.id, title: p.title, songs: [...p.songs.filter((x) => on.includes(x)), ...on.filter((x) => !p.songs.includes(x))] });
     });
@@ -253,8 +285,9 @@ const actions = {
   "pl-menu"(d) {
     const p = pl(d.id);
     menu(p.title, [
+      !d.here && { label: "Teilen", run: () => shareSheet("playlist", p.id) },
       { label: "Umbenennen", run: () => form("Playlist umbenennen", field("Name", "t", p.title), "Speichern", (f) => act("playlist_save", { ...p, title: f.get("t") })) },
-      { label: "Playlist löschen", bad: true, run: () => form(`„${p.title}“ löschen?`, html`<p class="muted">Die Songs bleiben in deiner Bibliothek.</p>`, "Löschen", async () => { await act("playlist_delete", { id: p.id }); location.hash = "#/playlists"; }, true) },
+      { label: "Playlist löschen", bad: true, run: () => form(`„${p.title}“ löschen?`, html`<p class="muted">Die Songs bleiben in deiner Bibliothek.</p>`, "Löschen", async () => { await act("playlist_delete", { id: p.id }); location.hash = "#/"; }, true) },
     ]);
   },
 };
@@ -306,7 +339,7 @@ const files = (e) => api.loggedIn() && !guest && e.dataTransfer?.types.includes(
 addEventListener("dragenter", (e) => { if (files(e)) { drag++; document.body.classList.add("dragging"); } });
 addEventListener("dragleave", (e) => { if (files(e) && --drag <= 0) { drag = 0; document.body.classList.remove("dragging"); } });
 addEventListener("dragover", (e) => { if (files(e)) e.preventDefault(); });
-addEventListener("drop", (e) => { if (!files(e)) return; e.preventDefault(); drag = 0; document.body.classList.remove("dragging"); const l = [...e.dataTransfer.files]; if (!location.hash.startsWith("#/hochladen")) { location.hash = "#/hochladen"; setTimeout(() => up.addFiles(l), 50); } else up.addFiles(l); });
+addEventListener("drop", (e) => { if (!files(e)) return; e.preventDefault(); drag = 0; document.body.classList.remove("dragging"); const l = [...e.dataTransfer.files]; if (!location.hash.startsWith("#/hochladen")) { up.into(pl(location.hash.match(/^#\/playlist\/(.+)/)?.[1]) ?? null); location.hash = "#/hochladen"; setTimeout(() => up.addFiles(l), 50); } else up.addFiles(l); });
 addEventListener("keydown", (e) => { if (e.code === "Space" && !e.target.closest("input, textarea, select, button, a, label")) { e.preventDefault(); P.toggle(); } });
 
 addEventListener("hashchange", render);
@@ -320,7 +353,7 @@ function splash() {
   const img = new Image(), r = devicePixelRatio, c = document.createElement("canvas");
   img.onload = () => {
     c.width = screen.width * r; c.height = screen.height * r; const g = c.getContext("2d"), s = 120 * r;
-    g.fillStyle = "#0b0b0c"; g.fillRect(0, 0, c.width, c.height); g.beginPath(); g.roundRect((c.width - s) / 2, (c.height - s) / 2, s, s, s * 0.225); g.clip(); g.drawImage(img, (c.width - s) / 2, (c.height - s) / 2, s, s);
+    g.fillStyle = "#191919"; g.fillRect(0, 0, c.width, c.height); g.beginPath(); g.roundRect((c.width - s) / 2, (c.height - s) / 2, s, s, s * 0.225); g.clip(); g.drawImage(img, (c.width - s) / 2, (c.height - s) / 2, s, s);
     const l = document.createElement("link"); l.rel = "apple-touch-startup-image"; l.href = c.toDataURL("image/png"); document.head.append(l);
   };
   img.src = "icon-512.png";
@@ -328,7 +361,12 @@ function splash() {
 
 // ---------- Start ----------
 P.setup({ lookup: song, refresh: reload, notify: drawPlayer, tick });
-up.onDone(async (all) => { await reload(); if (all && location.hash.startsWith("#/hochladen")) location.hash = "#/"; else render(); });
+up.onDone(async (all, ids, target) => {
+  await reload();
+  const p = target && pl(target);
+  if (p) await call("playlist_save", { id: p.id, title: p.title, songs: [...p.songs, ...ids] }).then(reload, (e) => toast(e.message));
+  if (all && location.hash.startsWith("#/hochladen")) location.hash = p ? "#/playlist/" + p.id : "#/"; else render();
+});
 await offline.init().catch(() => {});
 render();
 if (!guest && api.loggedIn()) background();

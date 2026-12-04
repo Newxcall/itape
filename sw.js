@@ -1,6 +1,6 @@
 // Service Worker: sorgt dafür, dass die App auch ohne Internet startet und Cover gespeichert bleiben.
 // Songs für offline speichert js/offline.js selbst (Cache "tapes-audio").
-const SHELL = "tapes-shell-2", COVERS = "tapes-covers";
+const SHELL = "tapes-shell-3", COVERS = "tapes-covers";
 const FILES = ["./", "style.css", "nc-theme.js", "manifest.webmanifest", "icon-small.svg", "icon-192.png", "icon-180.png", "icon-512.png", "fonts/Geist-Variable.woff2",
   "js/app.js", "js/util.js", "js/config.js", "js/api.js", "js/offline.js", "js/player.js", "js/parts.js", "js/upload.js", "js/mp3-worker.js", "vendor/lamejs.js"];
 

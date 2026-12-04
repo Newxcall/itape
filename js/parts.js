@@ -43,7 +43,7 @@ export function drawPlayer() {
     miniKey = key;
     mini.innerHTML = html`<button class="what" data-act="big" aria-label="Player öffnen">${cover(song, true)}<span style="min-width:0"><b class="cut">${song.title}</b><span class="sub cut">${song.artist || v.label}</span></span></button>
       <button class="icon only-wide" data-act="prev" aria-label="Zurück">${icon("prev")}</button><button class="icon" data-act="toggle"></button><button class="icon" data-act="next" aria-label="Weiter">${icon("next")}</button>
-      <div class="mid num"><span class="t-now"></span>${wave(song, v, false)}<span>${time(v.duration)}</span><input class="vol" type="range" min="0" max="1" step="0.01" value="${P.volume()}" aria-label="Lautstärke"></div><span class="bar"></span>`;
+      <div class="mid num"><span class="t-now"></span>${wave(song, v, false)}<span>${time(v.duration)}</span><input class="vol" type="range" min="0" max="1" step="0.01" value="${P.volume()}" aria-label="Lautstärke"></div><span class="run"></span>`;
   }
   if (big.open) drawBig();
   for (const b of $$('[data-act="toggle"]')) { b.innerHTML = icon(playing ? "pause" : "play"); b.setAttribute("aria-label", playing ? "Pause" : "Abspielen"); }

@@ -64,6 +64,8 @@ export async function coverJpg(file) {
 }
 
 // ---------- Hochladen-Seite ----------
+let target = null; // Playlist, in die neue Songs gleich mit hineinkommen
+export const into = (p) => { target = p && { id: p.id, title: p.title }; };
 let items = [], busy = false, seq = 0, done = async () => {};
 export const onDone = (f) => { done = f; };
 addEventListener("beforeunload", (e) => { if (items.length) e.preventDefault(); });
@@ -90,7 +92,7 @@ function update(it, status, p) {
 }
 
 export function view() {
-  return html`<div class="head"><h1>Hochladen</h1></div>
+  return html`<div class="head"><div><h1>Hochladen</h1>${target ? html`<p class="sub">In die Playlist „${target.title}“</p>` : ""}</div></div>
     <div class="drop"><h2>${matchMedia("(hover: hover)").matches ? "Songs hierher ziehen" : "Songs auswählen"}</h2><p class="muted">MP3, WAV, M4A oder FLAC, auch mehrere auf einmal. WAV und FLAC werden in MP3 mit 320 kbit/s umgewandelt.</p>
       <label class="btn btn-ghost"><input class="sr" type="file" id="pick" multiple accept="${ACCEPT}">Dateien auswählen</label></div>
     <div id="ups"></div>`;
@@ -128,7 +130,7 @@ function draw() {
 
 async function send() {
   if (busy) return;
-  busy = true; let ok = 0;
+  busy = true; let ok = 0; const ids = [], to = target?.id;
   for (const it of items.filter((x) => !x.failed)) {
     if (!items.includes(it)) continue;
     it.sending = true; draw();
@@ -137,11 +139,11 @@ async function send() {
       update(it, "Wird hochgeladen", 0);
       const cover = it.cover ? await upload("cover", it.cover, "jpg") : null;
       const path = await upload("audio", r.blob, r.ext, (p) => update(it, "Wird hochgeladen, " + Math.round(p * 100) + " %", p));
-      await call("song_create", { title: it.title, artist: it.artist, notes: it.notes, cover, path, size: r.blob.size, duration: r.duration, peaks: r.peaks });
-      items = items.filter((x) => x !== it); ok++;
+      const made = await call("song_create", { title: it.title, artist: it.artist, notes: it.notes, cover, path, size: r.blob.size, duration: r.duration, peaks: r.peaks });
+      ids.push(made.id); items = items.filter((x) => x !== it); ok++;
     } catch (e) { it.status = e.message; it.p = 0; }
     it.sending = false; draw();
   }
   busy = false; draw();
-  if (ok) { toast(ok === 1 ? "Song hochgeladen." : ok + " Songs hochgeladen."); await done(!items.length); }
+  if (ok) { toast(ok === 1 ? "Song hochgeladen." : ok + " Songs hochgeladen."); if (!items.length) target = null; await done(!items.length, ids, to); }
 }

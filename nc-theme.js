@@ -11,7 +11,7 @@
   function apply(t) {
     root.setAttribute('data-theme', t);
     var m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute('content', t === 'light' ? '#f5f5f3' : '#0b0b0c');
+    if (m) m.setAttribute('content', t === 'light' ? '#f5f5f3' : '#191919');
     var b = document.querySelectorAll('.nc-theme');
     for (var i = 0; i < b.length; i++) {
       b[i].setAttribute('aria-label', t === 'light' ? 'Dunkles Design einschalten' : 'Helles Design einschalten');
