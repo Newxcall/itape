@@ -20,8 +20,9 @@ const inApp = matchMedia("(display-mode: standalone)").matches || !!navigator.st
 
 const songs = () => guest ? guest.data?.songs ?? [] : lib.songs;
 const song = (id) => songs().find((s) => s.id === id);
+const publicSongs = new Map(), lists = {}; // Songs aus Discover und Profilen, dazu ihre Reihenfolge je Liste
 // Für den Player: findet auch Songs, deren Seite gerade nicht offen ist
-const lookup = (id) => song(id) ?? lib.songs.find((s) => s.id === id) ?? away?.data.songs.find((s) => s.id === id);
+const lookup = (id) => song(id) ?? lib.songs.find((s) => s.id === id) ?? away?.data.songs.find((s) => s.id === id) ?? publicSongs.get(id);
 const currentOf = (s) => s.versions.find((v) => v.id === s.current) ?? s.versions[0];
 
 // ---------- Daten ----------
@@ -46,6 +47,8 @@ async function reload() {
   }
   if (away && P.now()?.song.link?.token !== away.token) away = null;
   if (away) await openLink(away, true).then((d) => { away.data = d; }, (e) => { if (e.status) away = null; });
+  const run = P.now()?.song;
+  if (run?.link && publicSongs.get(run.id) === run) await openLink(run.link, true).then((d) => Object.assign(run, d.songs[0]), (e) => { if (e.status === 404) publicSongs.delete(run.id); });
   loadedAt = Date.now();
   P.cleanQueue(); drawPlayer();
 }
@@ -66,13 +69,13 @@ async function savedToAccount() {
     store.set("saved", store.get("saved", []).filter((x) => x.token !== k.token));
   }
 }
-const isSaved = () => [...lib.saved ?? [], ...store.get("saved", [])].some((s) => s.token === guest.token);
-async function keep() {
-  const { token, password, data } = guest, s = data.songs[0], k = { token, kind: data.kind, id: s?.id, title: data.title, artist: s?.artist ?? "", n: data.songs.length, coverUrl: s?.coverUrl };
+const isSaved = (token = guest.token) => [...lib.saved ?? [], ...store.get("saved", [])].some((s) => s.token === token);
+async function keep({ token, password, data } = guest) {
+  const s = data.songs[0], k = { token, kind: data.kind, id: s?.id, title: data.title, artist: s?.artist ?? "", n: data.songs.length, coverUrl: s?.coverUrl };
   if (api.loggedIn()) await call("share_save", { token, password });
   else store.set("saved", [k, ...store.get("saved", []).filter((x) => x.token !== token)].slice(0, 300));
   if (password) setPass(token, password);
-  if (!isSaved()) lib.saved = [k, ...lib.saved ?? []];
+  if (!isSaved(token)) lib.saved = [k, ...lib.saved ?? []];
   render();
 }
 const savedTile = (s) => html`<li><a href="#s=${s.token}">${cover(s)}<b class="cut">${s.title || "Mit Passwort geschützt"}</b><span class="sub cut">${s.kind === "playlist" ? count(s.n ?? 0) : s.artist || "Song"}</span></a></li>`;
@@ -119,6 +122,55 @@ const listHtml = () => {
   return l.length ? html`<ul class="rows">${l.map((s) => row(s, "lib"))}</ul>` : html`<p class="muted">${filter.q ? "Kein Song passt zur Suche." : "Noch keine Favoriten. Tippe bei einem Song auf die drei Punkte."}</p>`;
 };
 
+// ---------- Discover und Profile ----------
+let found = null, person = null, wanted = ""; // Inhalt von Discover, zuletzt geöffnetes Profil, Suche
+const tabs = (now) => html`<nav class="tabs" aria-label="Bereiche">${[["library", "Bibliothek", "#/"], ["discover", "Discover", "#/discover"]].map(([k, t, h]) => html`<a href="${h}" ${k === now ? html`aria-current="page"` : ""}>${t}</a>`)}</nav>`;
+function take(list, all) {
+  for (const s of all) { s.link = { token: s.token }; publicSongs.set(s.id, s); }
+  lists[list] = all.map((s) => s.id);
+}
+async function loadDiscover() {
+  const q = wanted, d = await call("discover", { q }, true).catch((e) => ({ error: e.message, songs: [], top: [], people: [] }));
+  if (q !== wanted) return;
+  take("top", d.top); take("public", d.songs); found = d;
+  if ($("#found")) { $("#found").innerHTML = foundHtml(); drawPlayer(); }
+}
+async function loadPerson(slug) {
+  const d = await call("profile", { slug }, true).catch((e) => ({ error: e.message, slug, songs: [] }));
+  take("person", d.songs); person = d;
+  if (location.hash.startsWith("#/profil")) render();
+}
+const pubRow = (s, list) => html`<li class="row" data-song="${s.id}"><button class="open" data-act="play" data-id="${s.id}" data-list="${list}">${cover(s)}<span style="min-width:0"><b class="cut">${s.title}</b><span class="sub cut num">${[list === "person" ? time(currentOf(s).duration) : s.by, s.plays ? times(s.plays) + " gehört" : ""].filter(Boolean).join(" · ")}</span></span></button>
+  <button class="icon" data-act="pub-menu" data-id="${s.id}" aria-label="Mehr zu ${s.title}">${icon("more")}</button></li>`;
+const face = (p) => html`<span class="cover face"><img src="${p.picUrl ? api.full(p.picUrl) : art.url(art.of(p.slug))}" alt=""></span>`;
+function foundHtml() {
+  const d = found, block = (title, list, l) => html`<section><div class="sec-head"><h2>${title}</h2><div>${shuffleBtn(list)}${playBtn(l[0].id, list)}</div></div><ul class="rows">${l.map((s) => pubRow(s, list))}</ul></section>`;
+  if (!d) return html`<p class="muted">Wird geladen</p>`;
+  if (d.error) return html`<p class="muted">${d.error}</p>`;
+  if (!d.songs.length && !d.people.length) return html`<p class="muted">${wanted ? "Nichts gefunden." : "Hier ist noch nichts. Veröffentliche den ersten Song."}</p>`;
+  // „Beliebt“ lohnt sich erst, wenn es nicht dieselben Songs sind wie unter „Neu“
+  return html`${d.people.length ? html`<section><h2>Profile</h2><ul class="tiles faces">${d.people.map((p) => html`<li><a href="#/profil/${p.slug}">${face(p)}<b class="cut">${p.name}</b><span class="sub cut">${count(p.n)}</span></a></li>`)}</ul></section>` : ""}
+    ${d.top.length && d.songs.length > 8 ? block("Beliebt", "top", d.top) : ""}${d.songs.length ? block(wanted ? "Songs" : "Neu", "public", d.songs) : ""}`;
+}
+const isPublic = (id) => lib.shares.some((s) => s.public && s.target === id);
+const needAccount = (title) => menu(title, [{ label: "Konto erstellen", run: () => { location.hash = "#/anmelden/neu"; } }, { label: "Anmelden", run: () => { location.hash = "#/anmelden"; } }]);
+function publish(ids) {
+  if (!api.loggedIn()) return needAccount("Dafür brauchst du ein Konto");
+  if (!lib.profile) { location.hash = "#/profil"; return toast("Erstelle zuerst dein Profil."); }
+  const one = ids.length === 1;
+  form(one ? `„${song(ids[0]).title}“ veröffentlichen?` : `${ids.length} Songs veröffentlichen?`, html`<p class="muted">Alle können ${one ? "den Song" : "die Songs"} dann in Discover und auf deinem Profil hören und kommentieren. Deine eigenen Kommentare sind dort auch sichtbar, deine Notizen nicht.</p>
+    <label class="check"><input type="checkbox" required>Ich habe die Rechte an Musik und Bild</label>`, "Veröffentlichen", async () => {
+    for (const id of ids) await call("publish", { id, on: true });
+    await reload(); await loadPerson(lib.profile.slug); render(); toast(one ? "Der Song ist jetzt in Discover." : "Die Songs sind jetzt in Discover.");
+  });
+}
+async function unpublish(id) {
+  try { await act("publish", { id, on: false }); await loadPerson(lib.profile.slug); if (found) await loadDiscover(); toast("Der Song ist wieder privat."); } catch (e) { toast(e.message); }
+}
+const report = (what, title) => form(`„${title}“ melden`, html`<label class="field"><span>Worum geht es?</span><textarea name="body" required maxlength="1000" placeholder="Zum Beispiel: Das ist mein Song."></textarea></label>${field("Deine E-Mail für Rückfragen (freiwillig)", "mail", "", html`type="email"`)}`, "Melden", async (f) => {
+  await call("report", { ...what, body: f.get("body"), mail: f.get("mail") }, true); toast("Danke, wir sehen uns das an.");
+});
+
 const HOME = 20; // so viele Songs zeigt die Startseite
 const newest = () => [...lib.songs].sort((a, b) => b.created - a.created);
 // Werbefläche auf der Startseite: Neuigkeiten, letzte Reaktion, neuester Song. Rutscht von selbst weiter.
@@ -149,15 +201,30 @@ setInterval(() => {
 fetch("neuigkeiten.txt").then((r) => r.ok ? r.text() : "").then((t) => { news = t.split("\n").map((x) => x.replace(/^- /, "").trim()).filter(Boolean); if (!guest && $(".home")) render(); }).catch(() => {});
 const pages = {
   library() {
-    if (!lib.songs.length && !lib.playlists.length && !lib.saved?.length) return loaded ? html`<div class="blank"><span class="disc" aria-hidden="true"></span><h1>Noch keine Songs</h1><p class="muted">${api.loggedIn() ? "Lade deinen ersten Song hoch. Am PC kannst du ihn einfach ins Fenster ziehen." : "Leg einfach los: 20 Songs gehen ohne Konto. Sie liegen dann nur auf diesem Gerät."}</p>
+    if (!lib.songs.length && !lib.playlists.length && !lib.saved?.length) return loaded ? html`<div class="page">${tabs("library")}</div><div class="blank"><span class="disc" aria-hidden="true"></span><h1>Noch keine Songs</h1><p class="muted">${api.loggedIn() ? "Lade deinen ersten Song hoch. Am PC kannst du ihn einfach ins Fenster ziehen." : "Leg einfach los: 20 Songs gehen ohne Konto. Sie liegen dann nur auf diesem Gerät."}</p>
       <p style="margin-top:14px"><a class="btn btn-main" href="#/hochladen">Songs hochladen</a></p>${api.loggedIn() ? "" : html`<p><a class="btn btn-ghost" href="#/anmelden">Ich habe schon ein Konto</a></p>`}</div>` : html`<p class="muted blank">Wird geladen</p>`;
     // Oben Playlists, dann was andere geteilt haben, darunter die neuesten Songs. Mehr nicht.
     const l = newest();
-    return html`<div class="page home"><h1 class="sr">Bibliothek</h1>${promo()}
+    return html`<div class="page home"><h1 class="sr">Bibliothek</h1>${tabs("library")}${promo()}
       ${lib.playlists.length ? html`<section><h2>Playlists</h2><ul class="tiles">${lib.playlists.map((p) => html`<li><a href="#/playlist/${p.id}">${cover(p.songs.map(song).find(Boolean))}<b class="cut">${p.title}</b><span class="sub cut">${count(p.songs.length)}</span></a></li>`)}</ul></section>` : ""}
       ${lib.saved?.length ? html`<section><h2>Geteilt</h2><ul class="tiles">${lib.saved.map(savedTile)}</ul></section>` : ""}
       ${l.length ? html`<section><div class="sec-head"><h2>Songs</h2><div>${shuffleBtn("new")}${playBtn(l[0].id, "new")}</div></div><ul class="rows">${l.slice(0, HOME).map((s) => row(s, "new"))}</ul>
         ${l.length > HOME ? html`<a class="wide" href="#/songs">Alle ${l.length} Songs</a>` : ""}</section>` : ""}</div>`;
+  },
+
+  discover: () => html`<div class="page home"><h1 class="sr">Discover</h1>${tabs("discover")}
+    <div class="filter"><input id="dq" type="search" placeholder="Suchen" aria-label="Suchen" value="${wanted}" autocomplete="off"><a class="btn btn-ghost" href="#/profil">${lib.profile ? "Mein Profil" : "Profil erstellen"}</a></div><div id="found" class="home">${foundHtml()}</div></div>`,
+
+  profil(slug) {
+    const own = !slug || slug === lib.profile?.slug, got = person?.slug === (own ? lib.profile?.slug : slug) ? person : null, p = own && lib.profile ? { ...lib.profile, songs: got?.songs } : got;
+    if (own && !p) return api.loggedIn() && !loaded ? html`<p class="muted">Wird geladen</p>` : html`<div class="blank"><h1>Dein Profil</h1><p class="muted">Zeig anderen deine Musik. Zu hören sind dort nur Songs, die du selbst veröffentlichst. Alle anderen bleiben privat.</p><p style="margin-top:14px"><button class="btn btn-main" data-act="profile-edit">Profil erstellen</button></p></div>`;
+    if (!p) return html`<p class="muted">Wird geladen</p>`;
+    if (p.error) return html`<h1>Nicht gefunden</h1><p class="muted" style="margin-top:8px">${p.error}</p>`;
+    const l = p.songs;
+    return html`<div class="page"><div class="me">${face(p)}<div style="min-width:0"><h1>${p.name}</h1><p class="sub">${l ? count(l.length) : ""}</p></div></div>
+      ${p.blocked ? html`<p class="notes">Dein Profil ist nach einer Meldung gesperrt und für andere nicht sichtbar. Ist das ein Irrtum, schreib uns. Die Adresse steht im <a href="impressum.html">Impressum</a>.</p>` : ""}${p.bio ? html`<p class="notes">${p.bio}</p>` : ""}
+      <div class="row-btns" style="margin:18px 0 30px">${own ? html`<button class="btn btn-main" data-act="profile-add">Song veröffentlichen</button><button class="btn btn-ghost" data-act="profile-edit">Bearbeiten</button>` : ""}<button class="btn btn-ghost" data-act="profile-send" data-slug="${p.slug}" data-name="${p.name}">Profil teilen</button>${own ? "" : html`<button class="btn btn-ghost" data-act="profile-report" data-slug="${p.slug}" data-name="${p.name}">Melden</button>`}</div>
+      ${!l ? "" : l.length ? html`<div class="sec-head"><h2>Songs</h2><div>${shuffleBtn("person")}${playBtn(l[0].id, "person")}</div></div><ul class="rows">${l.map((s) => pubRow(s, "person"))}</ul>` : html`<p class="muted">Noch keine veröffentlichten Songs.</p>`}</div>`;
   },
 
   zuhoerer() {
@@ -196,7 +263,7 @@ const pages = {
     return split(s, s.title, [s.artist, s.versions.length > 1 || v.label !== "Version 1" ? v.label : "", guest ? "" : day(s.created)].filter(Boolean).join(" · "),
       html`${guest ? guest.data.download && v.url ? html`<a class="icon" aria-label="Herunterladen" title="Herunterladen" href="${api.full(v.url)}&download=${encodeURIComponent(s.title + "." + v.ext)}">${icon("down")}</a>` : ""
         : html`<button class="icon ${s.fav ? "on" : ""}" data-act="fav" data-id="${id}" aria-pressed="${s.fav}" aria-label="Favorit, offline speichern">${icon("heart")}</button>`}${playBtn(id, "one")}`,
-      html`<div style="margin-top:22px">${wave(s, v)}<div class="times num"><span>${time(v.duration)}</span></div></div>
+      html`${guest?.data.by ? html`<p class="sub" style="margin-top:10px">Von <a href="#/profil/${guest.data.by.slug}">${guest.data.by.name}</a></p>` : ""}<div style="margin-top:22px">${wave(s, v)}<div class="times num"><span>${time(v.duration)}</span></div></div>
       ${s.notes ? html`<section class="sec"><h2>Notizen</h2><p class="notes">${s.notes}</p></section>` : ""}
       <section class="sec"><h2>Kommentare</h2>${comments(s, v, !guest)}</section>
       ${guest || !api.loggedIn() ? "" : html`<section class="sec"><div class="sec-head"><h2>Zuhörer</h2>${plays(id) ? html`<span class="sub num">${times(plays(id))} gehört</span>` : ""}</div>${plays(id)
@@ -217,6 +284,7 @@ const pages = {
     return html`<div class="page"><div class="head"><h1>Einstellungen</h1></div>
       <section><h2>Songs</h2><p class="muted" style="margin:8px 0 12px">${p.boss ? `${mb(lib.used)} von ${p.sale ? "100 GB" : "1024 MB"} belegt, ${count(n)}.` : `${n} von ${p.limit ?? 20} Songs.`}</p><div class="prog" style="--p:${Math.min(100, p.boss ? (lib.used / GB) * (p.sale ? 1 : 100) : (n / (p.limit ?? 20)) * 100)}%"><i></i></div></section>
       ${sec("Abo", html`${plans(p)}${aboHtml(p, on)}`)}
+      ${lib.reports?.length ? sec("Meldungen", html`<ul class="rows">${lib.reports.map((r) => html`<li class="who"><span style="min-width:0"><b class="cut">${r.title ? `„${r.title}“ von ${r.name}` : "Profil " + r.name}${r.blocked ? ", gesperrt" : ""}</b><span class="sub">${r.body}${r.mail ? ` (${r.mail})` : ""}</span></span><button class="icon" data-act="report-menu" data-id="${r.id}" aria-label="Meldung bearbeiten">${icon("more")}</button></li>`)}</ul>`) : ""}
       ${sec("Klang", up.qualityField())}
       ${on ? sec("Mitteilungen", pushHtml()) : ""}
       ${ios ? sec("Als App installieren", html`<p class="muted" style="margin-top:8px">In Safari unten auf Teilen tippen, dann auf „Zum Home-Bildschirm“.${on ? "" : " Das schützt auch deine Songs: Safari löscht sie sonst, wenn du die Seite länger nicht öffnest."}</p>`) : ""}
@@ -294,6 +362,7 @@ async function openGuest(password) {
   catch (e) { if (g !== guest) return; guest.need = !!e.needPassword; if (guest.need && e.status === 401) setPass(g.token); guest.error = guest.need && !password ? "" : e.message; }
   render();
   if (!guest?.data) return;
+  if (guest.data.public) return; // aus Discover: gespeichert wird nur auf Wunsch
   if (inApp && !mine()) keep().catch(() => {});
   askName();
 }
@@ -315,12 +384,12 @@ function bar(name, arg, out, sub) {
   const search = b("search", "search", "Suchen");
   let l = out ? back("#/", "Zurück") : brand, r = "";
   if (guest) {
-    if (inApp || api.loggedIn() || isSaved()) l = back("#/", "Zurück zur Bibliothek");
+    if (inApp || api.loggedIn() || isSaved() || guest.data?.public) l = back(guest.from ?? (guest.data?.public ? "#/discover" : "#/"), "Zurück");
     if (isSaved()) r = b("saved-menu", "more", "Mehr"); else if (guest.data && !mine()) r = html`<button class="btn btn-ghost" data-act="keep">In iTape speichern</button>`;
     if (sub && guest.data?.songs.length > 1) l = back("#s=" + guest.token, "Zurück zu " + guest.data.title); }
   else if (!out) {
-    if (name === "library") { l = html`${b("nav", "menu", "Menü")}${brand}`; r = html`${search}${b("add", "plus", "Hinzufügen")}`; }
-    else l = back("#/", "Zurück zur Bibliothek");
+    if (name === "library" || name === "discover") { l = html`${b("nav", "menu", "Menü")}${brand}`; r = html`${search}${b("add", "plus", "Hinzufügen")}`; }
+    else l = name === "profil" ? back("#/discover", "Zurück zu Discover") : back("#/", "Zurück zur Bibliothek");
     if ((name === "song" || name === "playlist") && (name === "song" ? song(arg) : pl(arg))) r = html`${b("share", "share", "Senden", arg, html`data-kind="${name}"`)}${search}${b(name === "song" ? "menu" : "pl-menu", "more", "Mehr", arg, html`data-here="1"`)}`;
   }
   $("#bar").innerHTML = html`<div>${l}</div><div>${r}</div>`;
@@ -333,7 +402,7 @@ function render() {
   if (location.hash === "#update") { location.replace("#/"); toast("iTape sucht nach dem Update."); update.force().catch(() => toast("Das Update ließ sich nicht laden.")); }
   const hash = location.hash.slice(1), share = hash.match(/^s=([\w-]+)(?:\/(.+))?$/);
   if (guest && guest.token !== share?.[1]) { if (P.now()?.song.link?.token === guest.token) away = guest; guest = null; if (!share) background(); }
-  if (share && !guest) { guest = { token: share[1] }; openGuest(pass(share[1])); }
+  if (share && !guest) { guest = { token: share[1], from: lastRoute === null || lastRoute.startsWith("s=") ? null : "#" + (lastRoute || "/") }; openGuest(pass(share[1])); }
   document.body.classList.toggle("guest", !!guest);
   const [, page = "", arg] = hash.split("/"), name = pages[page] ? page : "library", route = hash, out = !guest && name === "anmelden";
   if (out && api.loggedIn()) { location.hash = "#/"; return; }
@@ -346,10 +415,14 @@ function render() {
   else main.innerHTML = guest ? guestView(share[2]) : pages[name](arg);
   if (!guest && !out && name === "hochladen") up.mount();
   mountPromo();
-  document.title = guest?.data?.title || (out ? "Anmelden" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", songs: "Alle Songs", hochladen: "Hochladen", einstellungen: "Einstellungen", zuhoerer: "Zuhörer" }[name] ?? "iTape"));
+  document.title = guest?.data?.title || (out ? "Anmelden" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", discover: "Discover", profil: "Profil", songs: "Alle Songs", hochladen: "Hochladen", einstellungen: "Einstellungen", zuhoerer: "Zuhörer" }[name] ?? "iTape"));
   if (route !== lastRoute) { drawer.close(); if (lastRoute !== null) main.focus({ preventScroll: true }); scrollTo(0, 0); closeBig(); closeSheet(); }
+  const fresh = route !== lastRoute, slug = arg || lib.profile?.slug;
   lastRoute = route;
   drawPlayer();
+  if (guest || out) return;
+  if (name === "discover" && fresh) loadDiscover();
+  if (name === "profil" && slug && (fresh || person?.slug !== slug)) loadPerson(slug);
 }
 
 // ---------- Teilen ----------
@@ -359,7 +432,7 @@ async function copy(text) { try { await navigator.clipboard.writeText(text); toa
 async function send(kind, id) {
   if (!api.loggedIn() || !navigator.share || !matchMedia("(pointer: coarse)").matches) return shareSheet(kind, id);
   try {
-    let t = lib.shares.find((s) => s.active && s.target === id)?.token;
+    let t = lib.shares.find((s) => s.active && s.target === id && !s.public)?.token;
     if (!t) { t = (await call("share_create", { kind, target: id })).token; background(); }
     await navigator.share({ title: (kind === "song" ? song(id) : pl(id)).title, url: linkOf(t) });
   } catch (e) {
@@ -369,8 +442,8 @@ async function send(kind, id) {
   }
 }
 function shareSheet(kind, id) {
-  if (!api.loggedIn()) return menu("Zum Teilen brauchst du ein Konto", [{ label: "Konto erstellen", run: () => { location.hash = "#/anmelden/neu"; } }, { label: "Anmelden", run: () => { location.hash = "#/anmelden"; } }]);
-  const title = kind === "song" ? song(id)?.title : lib.playlists.find((p) => p.id === id)?.title, list = lib.shares.filter((s) => s.target === id);
+  if (!api.loggedIn()) return needAccount("Zum Teilen brauchst du ein Konto");
+  const title = kind === "song" ? song(id)?.title : lib.playlists.find((p) => p.id === id)?.title, list = lib.shares.filter((s) => s.target === id && !s.public);
   const el = openSheet(html`<div class="stack"><h2>${title} teilen</h2>
     ${list.map((s) => html`<div class="share" data-id="${s.id}">${s.active ? html`<button class="linkbox" data-do="copy" title="Link kopieren"><code class="cut">${linkOf(s.token)}</code>${icon("link")}</button>` : html`<code>Link ist ausgeschaltet</code>`}
       ${s.active ? html`<div class="row-btns">${navigator.share ? html`<button class="btn btn-main" data-do="send">${icon("share")}Senden</button>` : ""}<button class="btn ${navigator.share ? "btn-ghost" : "btn-main"}" data-do="copy">Link kopieren</button></div>` : ""}
@@ -396,6 +469,7 @@ function shareSheet(kind, id) {
 
 // ---------- Aktionen ----------
 const queueFor = (list, id) => {
+  if (lists[list]) { const l = lists[list].filter(lookup); return [l.map((x) => ({ song: x })), Math.max(0, l.indexOf(id))]; }
   const ids = list === "lib" ? visible().map((s) => s.id) : list === "all" ? songs().map((s) => s.id) : list === "one" ? [id] : list === "new" ? newest().map((s) => s.id) : lib.playlists.find((p) => p.id === list)?.songs ?? [id];
   return [ids.filter(song).map((x) => ({ song: x })), Math.max(0, ids.filter(song).indexOf(id))];
 };
@@ -447,7 +521,7 @@ const actions = {
   search() { location.hash = "#/songs"; render(); $("#q").focus(); },
   theme(d) { NCTheme.set(d.t); render(); },
   nav() {
-    const p = lib.plan ?? {}, go = [["lib", "Bibliothek", "#/"], ["list", "Alle Songs", "#/songs"], api.loggedIn() && ["people", "Zuhörer", "#/zuhoerer"], ["up", "Hochladen", "#/hochladen"], ["set", "Einstellungen", "#/einstellungen"]].filter(Boolean);
+    const p = lib.plan ?? {}, go = [["lib", "Bibliothek", "#/"], ["globe", "Discover", "#/discover"], ["list", "Alle Songs", "#/songs"], api.loggedIn() && ["people", "Zuhörer", "#/zuhoerer"], ["up", "Hochladen", "#/hochladen"], ["set", "Einstellungen", "#/einstellungen"]].filter(Boolean);
     drawer.innerHTML = html`<div class="sec-head"><span class="brand">iTape</span><button class="icon" data-act="nav-close" aria-label="Menü schließen">${icon("x")}</button></div>
       <nav>${go.map(([ic, t, h]) => html`<a href="${h}" ${(location.hash || "#/") === h ? html`aria-current="page"` : ""}>${icon(ic)}${t}</a>`)}</nav>
       <div class="lists"><h2>Playlists</h2>${lib.playlists.map((x) => html`<a href="#/playlist/${x.id}">${cover(x.songs.map(song).find(Boolean))}<span class="cut">${x.title}</span></a>`)}<button data-act="pl-new"><span class="cover">${icon("plus")}</span>Neue Playlist</button></div>
@@ -457,6 +531,42 @@ const actions = {
   async update() {
     const l = (await update.notes()).split("\n").map((x) => x.replace(/^- /, "").trim()).filter(Boolean);
     form("iTape " + update.state.next, html`<ul class="news">${l.map((n) => html`<li>${n}</li>`)}</ul>`, "Updaten", update.apply, false, "Später");
+  },
+  "pub-menu"(d) {
+    const s = publicSongs.get(d.id), own = isPublic(d.id);
+    menu(s.title, [
+      { label: "Song und Kommentare", run: () => { location.hash = own ? "#/song/" + s.id : "#s=" + s.token; } },
+      d.id && !location.hash.startsWith("#/profil") && { label: "Profil von " + s.by, run: () => { location.hash = "#/profil/" + s.slug; } },
+      { label: "Als Nächstes spielen", run: () => { P.addNext({ song: s.id }); toast("Kommt als Nächstes."); } },
+      { label: "Link kopieren", run: () => copy(linkOf(s.token)) },
+      !own && !isSaved(s.token) && { label: "In iTape speichern", run: () => keep({ token: s.token, data: { kind: "song", title: s.title, songs: [s] } }).then(() => { toast("Liegt jetzt in iTape unter „Geteilt“."); background(); }, (e) => toast(e.message)) },
+      own ? { label: "Nicht mehr veröffentlichen", bad: true, run: () => unpublish(s.id) } : { label: "Melden", bad: true, run: () => report({ token: s.token }, s.title) },
+    ]);
+  },
+  "profile-edit"() {
+    if (!api.loggedIn()) return needAccount("Für ein Profil brauchst du ein Konto");
+    const p = lib.profile;
+    form(p ? "Profil bearbeiten" : "Profil erstellen", html`${field("Name", "n", p?.name ?? "", html`maxlength="40" required`)}<label class="field"><span>Über dich (freiwillig)</span><textarea name="bio" maxlength="300">${p?.bio ?? ""}</textarea></label>
+      <label class="field"><span>Bild (freiwillig)</span><input name="pic" type="file" accept="image/*"></label><p class="small muted">Das alles ist für jeden sichtbar.</p>${p ? html`<p><button type="button" class="btn btn-danger" data-act="profile-del">Profil löschen</button></p>` : ""}`, p ? "Speichern" : "Erstellen", async (f) => {
+      const file = f.get("pic"), pic = file?.size ? await api.upload("cover", await up.coverJpg(file), "jpg") : undefined;
+      await act("profile_save", { name: f.get("n"), bio: f.get("bio"), pic });
+    });
+  },
+  "profile-del": () => form("Profil löschen?", html`<p class="muted">Deine Songs verschwinden aus Discover. In deiner Bibliothek bleiben sie.</p>`, "Löschen", async () => { await call("profile_delete"); person = found = null; await reload(); location.hash = "#/discover"; render(); }, true),
+  "profile-add"() {
+    const free = newest().filter((s) => !isPublic(s.id));
+    menu("Song veröffentlichen", [{ label: "Neuen Song hochladen", run: () => { up.into({ id: "profil", text: "Für dein Profil" }); location.hash = "#/hochladen"; } }, free.length && { label: "Aus der Bibliothek wählen", run: () => menu("Song auswählen", free.map((s) => ({ label: s.title, run: () => publish([s.id]) }))) }]);
+  },
+  "profile-send"(d) {
+    const url = location.href.split("#")[0] + "#/profil/" + d.slug;
+    return navigator.share && matchMedia("(pointer: coarse)").matches ? navigator.share({ title: d.name, url }).catch(() => {}) : copy(url);
+  },
+  "profile-report": (d) => report({ slug: d.slug }, d.name),
+  "report-menu"(d) {
+    const r = lib.reports.find((x) => x.id === d.id), todo = (what, msg) => tryAct("report_do", { id: r.id, what }, msg);
+    menu(r.title ?? r.name, [r.token && { label: "Song ansehen", run: () => { location.hash = "#s=" + r.token; } }, { label: "Profil ansehen", run: () => { location.hash = "#/profil/" + r.slug; } }, { label: "Meldung ist erledigt", run: () => todo("done", "Erledigt.") },
+      r.token && { label: "Song aus Discover entfernen", bad: true, run: () => form("Song entfernen?", html`<p class="muted">Er lässt sich danach nicht mehr veröffentlichen.</p>`, "Entfernen", () => act("report_do", { id: r.id, what: "song" }), true) },
+      { label: r.blocked ? "Profil wieder freigeben" : "Profil sperren", bad: !r.blocked, run: () => todo("profile", r.blocked ? "Profil ist wieder frei." : "Profil ist gesperrt.") }]);
   },
   news: () => openSheet(html`<h2>Neuigkeiten</h2><ul class="news">${news.map((n) => html`<li>${n}</li>`)}</ul>`),
   slide: (d) => { held = true; slideTo(+d.i); },
@@ -501,6 +611,7 @@ const actions = {
       { label: "Als Nächstes spielen", run: () => { P.addNext({ song: s.id }); toast("Kommt als Nächstes."); } },
       { label: s.fav ? "Aus Favoriten entfernen" : "Favorit, offline speichern", run: () => fav(s) },
       { label: "Link, Passwort und Download", run: () => shareSheet("song", s.id) },
+      isPublic(s.id) ? { label: "Nicht mehr veröffentlichen", run: () => unpublish(s.id) } : { label: "In Discover veröffentlichen", run: () => publish([s.id]) },
       { label: "Zu Playlist hinzufügen", run: () => addTo(s) },
       p && i > 0 && { label: "Nach oben", run: () => move(i - 1) }, p && i < p.songs.length - 1 && { label: "Nach unten", run: () => move(i + 1) },
       p && { label: "Aus Playlist entfernen", run: () => move(-1) },
@@ -558,13 +669,15 @@ document.addEventListener("submit", async (e) => {
   try {
     const link = lookup(t.song)?.link;
     if (link) { store.set("name", f.name.value); await call("share_comment", { ...link, song: t.song, name: f.name.value, body, at }, true); }
-    else await call("comment_add", { version: t.version, body, at, name: song(t.song).artist });
+    else await call("comment_add", { version: t.version, body, at, name: song(t.song).artist || lib.profile?.name });
     f.body.value = ""; f.body.blur(); document.activeElement?.blur();
     await reload(); render();
   } catch (x) { toast(x.message); }
   b.disabled = false;
 });
+let typing;
 main.addEventListener("input", (e) => {
+  if (e.target.id === "dq") { wanted = e.target.value.trim(); clearTimeout(typing); typing = setTimeout(loadDiscover, 300); }
   if (e.target.id === "q") { filter.q = e.target.value; $("#list").innerHTML = listHtml(); drawPlayer(); }
   if (e.target.id === "sort") { filter.sort = e.target.value; store.set("sort", filter.sort); $("#list").innerHTML = listHtml(); drawPlayer(); }
 });
@@ -612,6 +725,7 @@ up.onDone(async (all, ids, target) => {
   await reload();
   const p = target && pl(target);
   if (p) await call("playlist_save", { id: p.id, title: p.title, songs: [...p.songs, ...ids] }).then(reload, (e) => toast(e.message));
+  if (all && target === "profil") { location.hash = "#/profil"; return setTimeout(() => publish(ids), 400); } // nach dem Seitenwechsel, der offene Blätter schließt
   if (all && location.hash.startsWith("#/hochladen")) location.hash = p ? "#/playlist/" + p.id : "#/"; else render();
 });
 await offline.init().catch(() => {});
@@ -620,5 +734,5 @@ if (!guest) background();
 if (api.loggedIn()) push.renew();
 splash();
 // Ein geteilter Link landet im schon offenen App-Fenster
-window.launchQueue?.setConsumer((p) => { const h = p.targetURL && new URL(p.targetURL).hash; if (h?.startsWith("#s=")) location.hash = h; });
+window.launchQueue?.setConsumer((p) => { const h = p.targetURL && new URL(p.targetURL).hash; if (/^#(s=|\/profil\/)/.test(h)) location.hash = h; });
 update.init(() => { if (update.ready() || location.hash === "#/einstellungen") render(); }).catch(() => {});

@@ -99,8 +99,10 @@ export async function coverJpg(file) {
 }
 
 // ---------- Hochladen-Seite ----------
+// Vorschlag für den Künstler, bis man selbst einen eingetippt hat
+const maker = () => { const l = store.get("lib"); return l?.profile?.name ?? (l?.plan?.boss ? "Newcall" : ""); };
 let target = null; // Playlist, in die neue Songs gleich mit hineinkommen
-export const into = (p) => { target = p && { id: p.id, title: p.title }; };
+export const into = (p) => { target = p && { id: p.id, title: p.title, text: p.text }; };
 let items = [], busy = false, seq = 0, done = async () => {};
 export const onDone = (f) => { done = f; };
 addEventListener("beforeunload", (e) => { if (items.length) e.preventDefault(); });
@@ -108,7 +110,7 @@ addEventListener("beforeunload", (e) => { if (items.length) e.preventDefault(); 
 export function addFiles(files) {
   const list = [...files], image = list.find((f) => f.type.startsWith("image/")), audio = list.filter(isAudio);
   for (const file of audio) {
-    const it = { n: ++seq, file, title: file.name.replace(/\.[^.]+$/, "").replace(/_/g, " "), artist: store.get("artist", "Newcall"), notes: "", cover: null, art: art.random(items.at(-1)?.art ?? art.COUNT) };
+    const it = { n: ++seq, file, title: file.name.replace(/\.[^.]+$/, "").replace(/_/g, " "), artist: store.get("artist", maker()), notes: "", cover: null, art: art.random(items.at(-1)?.art ?? art.COUNT) };
     items.push(it); begin(it);
   }
   if (image) for (const it of items) if (!it.cover) setCover(it, image, true);
@@ -134,7 +136,7 @@ function update(it, status, p) {
 }
 
 export function view(room = "") {
-  return html`<div class="head"><div><h1>Hochladen</h1>${target ? html`<p class="sub">In die Playlist „${target.title}“</p>` : ""}${room}</div></div>
+  return html`<div class="head"><div><h1>Hochladen</h1>${target ? html`<p class="sub">${target.text ?? `In die Playlist „${target.title}“`}</p>` : ""}${room}</div></div>
     <div class="drop"><h2>${matchMedia("(hover: hover)").matches ? "Songs hierher ziehen" : "Songs auswählen"}</h2><p class="muted">MP3, WAV, FLAC, OGG, M4A und mehr. Auch mehrere auf einmal.</p>
       <label class="btn btn-ghost"><input class="sr" type="file" id="pick" multiple accept="${ACCEPT}">Dateien auswählen</label></div>
     ${qualityField()}
