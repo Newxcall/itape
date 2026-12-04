@@ -6,35 +6,76 @@ import * as up from "./upload.js";
 import * as local from "./local.js";
 import * as push from "./push.js";
 import * as art from "./art.js";
-import { cover, picture, wave, comments, drawPlayer, openBig, closeBig, setTab, setGuest, tick } from "./parts.js";
+import { cover, picture, wave, comments, drawPlayer, openBig, closeBig, setTab, tick } from "./parts.js";
 import { $, $$, html, icon, time, mb, store, toast, menu, form, field, openSheet, closeSheet } from "./util.js";
 
 const { call } = api, main = $("#main");
-const EMPTY = { songs: [], playlists: [], shares: [], used: 0 };
+const EMPTY = { songs: [], playlists: [], shares: [], saved: [], used: 0 };
 let lib = api.loggedIn() ? store.get("lib") ?? EMPTY : EMPTY;
 let loaded = false, loadedAt = 0, filter = { q: "", sort: store.get("sort", "neu"), fav: false };
 let guest = null; // geteilter Link: { token, password, data, error, need }
+let away = null; // geteilter Link, aus dem noch Musik läuft, obwohl man schon woanders ist
+const inApp = matchMedia("(display-mode: standalone)").matches || !!navigator.standalone;
 
 const songs = () => guest ? guest.data?.songs ?? [] : lib.songs;
 const song = (id) => songs().find((s) => s.id === id);
+// Für den Player: findet auch Songs, deren Seite gerade nicht offen ist
+const lookup = (id) => song(id) ?? lib.songs.find((s) => s.id === id) ?? away?.data.songs.find((s) => s.id === id);
 const currentOf = (s) => s.versions.find((v) => v.id === s.current) ?? s.versions[0];
 
 // ---------- Daten ----------
+async function openLink({ token, password }, refresh) {
+  const d = await call("share_open", { token, password, refresh }, true);
+  for (const s of d.songs) s.link = { token, password };
+  return d;
+}
 async function reload() {
   if (guest) {
-    guest.data = await call("share_open", { token: guest.token, password: guest.password, refresh: true }, true);
+    const g = guest; g.data = await openLink(g, true);
   } else {
-    const mine = api.loggedIn(), got = await call("library");
+    const mine = api.loggedIn();
+    if (mine) await savedToAccount();
+    const got = await call("library");
+    if (!mine) got.saved = await savedHere();
     if (mine !== api.loggedIn()) return; // inzwischen an- oder abgemeldet
     lib = got; loaded = true;
     if (mine) store.set("lib", lib);
     if (lib.plan?.abo) store.del("pay");
     if (mine) offline.sync(lib.songs.filter((s) => s.fav).map((s) => ({ id: currentOf(s).id, url: api.full(currentOf(s).url) })), render);
   }
+  if (away && P.now()?.song.link?.token !== away.token) away = null;
+  if (away) await openLink(away, true).then((d) => { away.data = d; }, (e) => { if (e.status) away = null; });
   loadedAt = Date.now();
   P.cleanQueue(); drawPlayer();
 }
 const background = () => reload().then(render).catch((e) => { if (!e.offline) toast(e.message); });
+// ---------- Geteilt: Links von anderen ----------
+// Mit Konto merkt sie sich der Server, ohne Konto dieses Gerät.
+const pass = (t) => sessionStorage.getItem("tapes.pw." + t) ?? store.get("pw", {})[t];
+function setPass(t, p) { const all = store.get("pw", {}); if (p) all[t] = p; else { delete all[t]; sessionStorage.removeItem("tapes.pw." + t); } store.set("pw", all); }
+async function savedHere() {
+  const keep = store.get("saved", []);
+  if (!keep.length) return [];
+  const r = await call("shares_info", { tokens: keep.map((k) => k.token) }, true).catch(() => null);
+  return r ? keep.flatMap((k) => { const c = r.saved.find((x) => x.token === k.token); return c ? [{ ...k, ...c }] : []; }) : keep;
+}
+async function savedToAccount() {
+  for (const k of store.get("saved", []).reverse()) {
+    try { await call("share_save", { token: k.token, password: pass(k.token) }); } catch (e) { if (!e.status || e.status >= 429) return; } // später noch einmal
+    store.set("saved", store.get("saved", []).filter((x) => x.token !== k.token));
+  }
+}
+const isSaved = () => [...lib.saved ?? [], ...store.get("saved", [])].some((s) => s.token === guest.token);
+async function keep() {
+  const { token, password, data } = guest, s = data.songs[0], k = { token, kind: data.kind, id: s?.id, title: data.title, artist: s?.artist ?? "", n: data.songs.length, coverUrl: s?.coverUrl };
+  if (api.loggedIn()) await call("share_save", { token, password });
+  else store.set("saved", [k, ...store.get("saved", []).filter((x) => x.token !== token)].slice(0, 300));
+  if (password) setPass(token, password);
+  if (!isSaved()) lib.saved = [k, ...lib.saved ?? []];
+  render();
+}
+const savedTile = (s) => html`<li><a href="#s=${s.token}">${cover(s)}<b class="cut">${s.title || "Mit Passwort geschützt"}</b><span class="sub cut">${s.kind === "playlist" ? count(s.n ?? 0) : s.artist || "Song"}</span></a></li>`;
+
 // Aktion ausführen, danach alles frisch holen
 async function act(action, body) { const r = await call(action, body); await reload(); render(); return r; }
 const tryAct = (action, body, msg) => act(action, body).then(() => msg && toast(msg), (e) => toast(e.message));
@@ -87,7 +128,7 @@ function promo() {
   const l = [news.length && { label: "Neuigkeiten", text: news[0], pic: art.url(8), act: "news" },
     last && { label: "Letzte Reaktion, " + ago(last.at), text: last.text, pic: picture(last.s), id: last.s.id },
     top && { label: "Neuester Song", text: top.title, pic: picture(top), id: top.id }].filter(Boolean);
-  return html`<section class="promo" aria-label="Neuigkeiten"><div class="slides">${l.map((x) => { const body = html`<img src="${x.pic}" alt=""><span>${x.label}</span><b>${x.text}</b>`; return x.act ? html`<button data-act="${x.act}">${body}</button>` : html`<a href="#/song/${x.id}">${body}</a>`; })}</div>
+  return !l.length ? "" : html`<section class="promo" aria-label="Neuigkeiten"><div class="slides">${l.map((x) => { const body = html`<img src="${x.pic}" alt=""><span>${x.label}</span><b>${x.text}</b>`; return x.act ? html`<button data-act="${x.act}">${body}</button>` : html`<a href="#/song/${x.id}">${body}</a>`; })}</div>
     ${l.length > 1 ? html`<div class="pips">${l.map((x, i) => html`<button data-act="slide" data-i="${i}" aria-label="${x.label}"></button>`)}</div>` : ""}</section>`;
 }
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -107,12 +148,13 @@ setInterval(() => {
 fetch("neuigkeiten.txt").then((r) => r.ok ? r.text() : "").then((t) => { news = t.split("\n").map((x) => x.replace(/^- /, "").trim()).filter(Boolean); if (!guest && $(".home")) render(); }).catch(() => {});
 const pages = {
   library() {
-    if (!lib.songs.length && !lib.playlists.length) return loaded ? html`<div class="blank"><span class="disc" aria-hidden="true"></span><h1>Noch keine Songs</h1><p class="muted">${api.loggedIn() ? "Lade deinen ersten Song hoch. Am PC kannst du ihn einfach ins Fenster ziehen." : "Leg einfach los: 20 Songs gehen ohne Konto. Sie liegen dann nur auf diesem Gerät."}</p>
+    if (!lib.songs.length && !lib.playlists.length && !lib.saved?.length) return loaded ? html`<div class="blank"><span class="disc" aria-hidden="true"></span><h1>Noch keine Songs</h1><p class="muted">${api.loggedIn() ? "Lade deinen ersten Song hoch. Am PC kannst du ihn einfach ins Fenster ziehen." : "Leg einfach los: 20 Songs gehen ohne Konto. Sie liegen dann nur auf diesem Gerät."}</p>
       <p style="margin-top:14px"><a class="btn btn-main" href="#/hochladen">Songs hochladen</a></p>${api.loggedIn() ? "" : html`<p><a class="btn btn-ghost" href="#/anmelden">Ich habe schon ein Konto</a></p>`}</div>` : html`<p class="muted blank">Wird geladen</p>`;
-    // Oben Playlists, darunter die neuesten Songs. Mehr nicht.
+    // Oben Playlists, dann was andere geteilt haben, darunter die neuesten Songs. Mehr nicht.
     const l = newest();
     return html`<div class="page home"><h1 class="sr">Bibliothek</h1>${promo()}
       ${lib.playlists.length ? html`<section><h2>Playlists</h2><ul class="tiles">${lib.playlists.map((p) => html`<li><a href="#/playlist/${p.id}">${cover(p.songs.map(song).find(Boolean))}<b class="cut">${p.title}</b><span class="sub cut">${count(p.songs.length)}</span></a></li>`)}</ul></section>` : ""}
+      ${lib.saved?.length ? html`<section><h2>Geteilt</h2><ul class="tiles">${lib.saved.map(savedTile)}</ul></section>` : ""}
       ${l.length ? html`<section><div class="sec-head"><h2>Songs</h2><div>${shuffleBtn("new")}${playBtn(l[0].id, "new")}</div></div><ul class="rows">${l.slice(0, HOME).map((s) => row(s, "new"))}</ul>
         ${l.length > HOME ? html`<a class="wide" href="#/songs">Alle ${l.length} Songs</a>` : ""}</section>` : ""}</div>`;
   },
@@ -245,20 +287,23 @@ function guestView(sub) {
 }
 async function openGuest(password) {
   guest.password = password; guest.error = "";
-  try { guest.data = await call("share_open", { token: guest.token, password }, true); guest.need = false; loadedAt = Date.now(); if (password) sessionStorage.setItem("tapes.pw." + guest.token, password); }
-  catch (e) { guest.need = !!e.needPassword; guest.error = guest.need && !password ? "" : e.message; }
+  const g = guest;
+  try { g.data = await openLink(g); if (g !== guest) return; guest.need = false; loadedAt = Date.now(); if (password) sessionStorage.setItem("tapes.pw." + guest.token, password); }
+  catch (e) { if (g !== guest) return; guest.need = !!e.needPassword; if (guest.need && e.status === 401) setPass(g.token); guest.error = guest.need && !password ? "" : e.message; }
   render();
-  if (guest?.data) askName();
+  if (!guest?.data) return;
+  if (inApp && !mine()) keep().catch(() => {});
+  askName();
 }
 // Eigene Links zählen nicht mit
-const mine = () => lib.shares.some((s) => s.token === guest.token);
+const mine = (token = guest.token) => lib.shares.some((s) => s.token === token);
 function askName() {
   if (mine() || store.get("name") || sessionStorage.getItem("tapes.noname")) return;
   sessionStorage.setItem("tapes.noname", "1");
   form("Wer hört zu?", html`${field("Dein Name", "n", "", html`maxlength="40" required`)}<p class="small muted">${guest.data.songs[0]?.artist || "Wer dir den Link geschickt hat,"} sieht dann, dass du zugehört hast.</p>`, "Weiter", (f) => { store.set("name", f.get("n").trim()); render(); }, false, "Ohne Namen");
 }
 function listened({ song: s }) {
-  if (guest && !mine()) call("share_listen", { token: guest.token, password: guest.password, song: s.id, name: store.get("name", "") }, true).catch(() => {});
+  if (s.link && !mine(s.link.token)) call("share_listen", { ...s.link, song: s.id, name: store.get("name", "") }, true).catch(() => {});
 }
 
 // ---------- Kopfzeile ----------
@@ -267,7 +312,10 @@ function bar(name, arg, out, sub) {
   const back = (href, label) => html`<a class="icon sq" href="${href}" aria-label="${label}" title="${label}">${icon("back")}</a>`, brand = html`<a class="brand" href="${guest ? "#s=" + guest.token : "#/"}">iTape</a>`;
   const search = b("search", "search", "Suchen");
   let l = out ? back("#/", "Zurück") : brand, r = "";
-  if (guest) { if (sub && guest.data?.songs.length > 1) l = back("#s=" + guest.token, "Zurück zu " + guest.data.title); }
+  if (guest) {
+    if (inApp || api.loggedIn() || isSaved()) l = back("#/", "Zurück zur Bibliothek");
+    if (isSaved()) r = b("saved-menu", "more", "Mehr"); else if (guest.data && !mine()) r = html`<button class="btn btn-ghost" data-act="keep">In iTape speichern</button>`;
+    if (sub && guest.data?.songs.length > 1) l = back("#s=" + guest.token, "Zurück zu " + guest.data.title); }
   else if (!out) {
     if (name === "library") { l = html`${b("nav", "menu", "Menü")}${brand}`; r = html`${search}${b("add", "plus", "Hinzufügen")}`; }
     else l = back("#/", "Zurück zur Bibliothek");
@@ -281,8 +329,8 @@ let lastRoute = null;
 function render() {
   if (location.hash === "#preis") { store.del("pay"); location.replace("#/einstellungen"); } // Bezahlseite abgebrochen
   const hash = location.hash.slice(1), share = hash.match(/^s=([\w-]+)(?:\/(.+))?$/);
-  if (share && guest?.token !== share[1]) { P.stop(); guest = { token: share[1] }; setGuest(true); openGuest(sessionStorage.getItem("tapes.pw." + share[1]) ?? undefined); return; }
-  if (!share && guest) { P.stop(); guest = null; setGuest(false); background(); }
+  if (guest && guest.token !== share?.[1]) { if (P.now()?.song.link?.token === guest.token) away = guest; guest = null; if (!share) background(); }
+  if (share && !guest) { guest = { token: share[1] }; openGuest(pass(share[1])); }
   document.body.classList.toggle("guest", !!guest);
   const [, page = "", arg] = hash.split("/"), name = pages[page] ? page : "library", route = hash, out = !guest && name === "anmelden";
   if (out && api.loggedIn()) { location.hash = "#/"; return; }
@@ -353,7 +401,7 @@ const fav = (s) => tryAct("song_update", { id: s.id, fav: !s.fav }, s.fav ? "Kei
 
 async function leave() {
   await push.off().catch(() => {});
-  P.stop(); api.logout(); store.del("lib"); store.del("pay"); lib = EMPTY; loaded = false;
+  P.stop(); api.logout(); store.del("lib"); store.del("pay"); store.del("pw"); sessionStorage.clear(); lib = EMPTY; away = null; loaded = false;
   await offline.clear(); location.hash = "#/"; await reload(); render();
 }
 
@@ -411,7 +459,25 @@ const actions = {
     try { if (push.state() === "an") { await push.off(); toast("Mitteilungen sind aus."); } else { await push.on(); toast("Mitteilungen sind an."); } } catch (e) { toast(e.message); }
     el.disabled = false; render();
   },
-  add: () => menu("Hinzufügen", [{ label: "Songs hochladen", run: () => { up.into(null); location.hash = "#/hochladen"; } }, { label: "Neue Playlist", run: () => actions["pl-new"]() }]),
+  add: () => menu("Hinzufügen", [{ label: "Songs hochladen", run: () => { up.into(null); location.hash = "#/hochladen"; } }, { label: "Neue Playlist", run: () => actions["pl-new"]() },
+    { label: "Geteilten Link öffnen", run: () => form("Geteilten Link öffnen", field("Link einfügen", "l", "", html`required`), "Öffnen", (f) => {
+      const t = f.get("l").match(/#s=([\w-]+)/)?.[1];
+      if (!t) throw new Error("Das ist kein Link von iTape.");
+      location.hash = "#s=" + t;
+    }) }]),
+  keep() {
+    // Auf dem iPhone kennt Safari die App nicht: Der Link muss von Hand hinüber.
+    if (!/iPhone|iPad/.test(navigator.userAgent) || api.loggedIn()) return keep().then(() => toast("Liegt jetzt in iTape unter „Geteilt“."), (e) => toast(e.message));
+    const el = openSheet(html`<div class="stack"><h2>In iTape speichern</h2><p class="muted">Kopiere den Link und öffne iTape auf deinem Home-Bildschirm. Tippe dort oben auf das Plus und dann auf „Geteilten Link öffnen“.</p>
+      <p class="small muted">Noch kein iTape? In Safari auf Teilen tippen, dann auf „Zum Home-Bildschirm“.</p><button class="btn btn-main">Link kopieren</button></div>`);
+    $("button.btn-main", el).onclick = () => copy(linkOf(guest.token));
+  },
+  "saved-menu": () => menu(guest.data?.title || "Geteilt", [{ label: "Aus „Geteilt“ entfernen", bad: true, run: async () => {
+    const t = guest.token;
+    try { if (api.loggedIn()) await call("share_unsave", { token: t }); } catch (e) { return toast(e.message); }
+    store.set("saved", store.get("saved", []).filter((x) => x.token !== t)); setPass(t);
+    lib.saved = (lib.saved ?? []).filter((x) => x.token !== t); location.hash = "#/";
+  } }]),
   "fav-filter": () => { filter.fav = !filter.fav; render(); },
   fav: (d) => fav(song(d.id)),
   share: (d) => send(d.kind, d.id),
@@ -476,14 +542,15 @@ const edit = (s) => form("Angaben bearbeiten", html`${field("Titel", "title", s.
 // ---------- Ereignisse ----------
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) actions[b.dataset.act]?.(b.dataset, b); });
 document.addEventListener("submit", async (e) => {
-  if (e.target.id === "unlock") { e.preventDefault(); return openGuest(e.target.pass.value); }
+  if (e.target.id === "unlock") { e.preventDefault(); document.activeElement.blur(); return openGuest(e.target.pass.value); }
   const f = e.target.closest(".say");
   if (!f) return;
   e.preventDefault();
   const t = f.closest(".talk").dataset, at = P.now()?.version.id === t.version ? P.position() : 0, b = $("button", f), body = f.body.value;
   b.disabled = true;
   try {
-    if (guest) { store.set("name", f.name.value); await call("share_comment", { token: guest.token, password: guest.password, song: t.song, name: f.name.value, body, at }, true); }
+    const link = lookup(t.song)?.link;
+    if (link) { store.set("name", f.name.value); await call("share_comment", { ...link, song: t.song, name: f.name.value, body, at }, true); }
     else await call("comment_add", { version: t.version, body, at, name: song(t.song).artist });
     f.body.value = ""; f.body.blur(); document.activeElement?.blur();
     await reload(); render();
@@ -533,7 +600,7 @@ function splash() {
 }
 
 // ---------- Start ----------
-P.setup({ lookup: song, refresh: reload, notify: drawPlayer, tick, listened });
+P.setup({ lookup, refresh: reload, notify: drawPlayer, tick, listened });
 up.onDone(async (all, ids, target) => {
   await reload();
   const p = target && pl(target);
@@ -545,4 +612,6 @@ render();
 if (!guest) background();
 if (api.loggedIn()) push.renew();
 splash();
+// Ein geteilter Link landet im schon offenen App-Fenster
+window.launchQueue?.setConsumer((p) => { const h = p.targetURL && new URL(p.targetURL).hash; if (h?.startsWith("#s=")) location.hash = h; });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

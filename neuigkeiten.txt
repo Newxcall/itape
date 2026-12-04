@@ -1,1 +1,3 @@
-- Behoben: Pebble und der Sperrbildschirm zeigen Titel und Cover jetzt auch bei Songs ohne eigenes Bild
+- Neu: Geteilte Songs findest du jetzt auf der Startseite
+- Links öffnen sich in der App, wenn dein Gerät das kann, und werden dort gespeichert
+- Musik läuft weiter, wenn du einen geteilten Song verlässt
