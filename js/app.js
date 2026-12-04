@@ -1,4 +1,4 @@
-// Newcall Tapes – Seiten und Aktionen der App.
+// iTape – Seiten und Aktionen der App.
 import * as api from "./api.js";
 import * as P from "./player.js";
 import * as offline from "./offline.js";
@@ -158,7 +158,7 @@ function render() {
   if (!guest && !out && name === "hochladen") up.mount();
   for (const t of $$("#tabs a")) t.toggleAttribute("aria-current", t.dataset.tab === ({ playlist: "playlists", song: "library" }[name] ?? name));
   for (const t of $$("#tabs a[aria-current]")) t.setAttribute("aria-current", "page");
-  document.title = guest?.data?.title || (out ? "Newcall Tapes" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", playlists: "Playlists", hochladen: "Hochladen", einstellungen: "Einstellungen" }[name] ?? "Newcall Tapes"));
+  document.title = guest?.data?.title || (out ? "iTape" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", playlists: "Playlists", hochladen: "Hochladen", einstellungen: "Einstellungen" }[name] ?? "iTape"));
   if (route !== lastRoute) { if (lastRoute !== null) main.focus({ preventScroll: true }); scrollTo(0, 0); closeBig(); closeSheet(); }
   lastRoute = route;
   drawPlayer();
@@ -320,7 +320,7 @@ function splash() {
   const img = new Image(), r = devicePixelRatio, c = document.createElement("canvas");
   img.onload = () => {
     c.width = screen.width * r; c.height = screen.height * r; const g = c.getContext("2d"), s = 120 * r;
-    g.fillStyle = "#0b0b0c"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, (c.width - s) / 2, (c.height - s) / 2, s, s);
+    g.fillStyle = "#0b0b0c"; g.fillRect(0, 0, c.width, c.height); g.beginPath(); g.roundRect((c.width - s) / 2, (c.height - s) / 2, s, s, s * 0.225); g.clip(); g.drawImage(img, (c.width - s) / 2, (c.height - s) / 2, s, s);
     const l = document.createElement("link"); l.rel = "apple-touch-startup-image"; l.href = c.toDataURL("image/png"); document.head.append(l);
   };
   img.src = "icon-512.png";

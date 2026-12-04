@@ -94,7 +94,7 @@ const ms = navigator.mediaSession;
 function session({ song, version }) {
   if (!ms) return;
   const art = song.coverUrl ? [{ src: full(song.coverUrl), sizes: "640x640", type: "image/jpeg" }] : [{ src: new URL("icon-512.png", document.baseURI).href, sizes: "512x512", type: "image/png" }];
-  ms.metadata = new MediaMetadata({ title: song.title, artist: song.artist || "Newcall Tapes", album: song.versions.length > 1 ? version.label : "", artwork: art });
+  ms.metadata = new MediaMetadata({ title: song.title, artist: song.artist || "iTape", album: song.versions.length > 1 ? version.label : "", artwork: art });
 }
 function posState() {
   const d = audio.duration;
