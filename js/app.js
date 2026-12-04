@@ -6,6 +6,7 @@ import * as up from "./upload.js";
 import * as local from "./local.js";
 import * as push from "./push.js";
 import * as art from "./art.js";
+import * as update from "./update.js";
 import { cover, picture, wave, comments, drawPlayer, openBig, closeBig, setTab, tick } from "./parts.js";
 import { $, $$, html, icon, time, mb, store, toast, menu, form, field, openSheet, closeSheet } from "./util.js";
 
@@ -125,7 +126,7 @@ let news = [], slide = 0, held = false;
 function promo() {
   const top = newest()[0], said = lib.songs.flatMap((s) => s.comments.filter((c) => !c.owner).map((c) => ({ s, at: c.created, text: `${c.name}: „${c.body}“` })));
   const last = [...said, ...heard().map((p) => ({ s: song(p.song), at: p.last, text: `${p.name || "Jemand"} hat „${song(p.song).title}“ gehört` }))].sort((a, b) => b.at - a.at)[0];
-  const l = [news.length && { label: "Neuigkeiten", text: news[0], pic: art.url(8), act: "news" },
+  const l = [update.ready() && { label: "Update verfügbar", text: `iTape ${update.state.next} ist da`, pic: art.url(2), act: "update" }, news.length && { label: "Neuigkeiten", text: news[0], pic: art.url(8), act: "news" },
     last && { label: "Letzte Reaktion, " + ago(last.at), text: last.text, pic: picture(last.s), id: last.s.id },
     top && { label: "Neuester Song", text: top.title, pic: picture(top), id: top.id }].filter(Boolean);
   return !l.length ? "" : html`<section class="promo" aria-label="Neuigkeiten"><div class="slides">${l.map((x) => { const body = html`<img src="${x.pic}" alt=""><span>${x.label}</span><b>${x.text}</b>`; return x.act ? html`<button data-act="${x.act}">${body}</button>` : html`<a href="#/song/${x.id}">${body}</a>`; })}</div>
@@ -222,6 +223,7 @@ const pages = {
       ${on ? sec("Offline", html`<p class="muted" style="margin-top:8px">${offline.saved.size ? count(offline.saved.size) + " auf diesem Gerät gespeichert." : "Noch nichts gespeichert."} Favoriten lädt die App von selbst herunter.</p>`) : ""}
       ${sec("Konto", on ? html`<p class="muted" style="margin:8px 0 14px">${api.email()}</p><div class="row-btns"><button class="btn btn-ghost" data-act="logout">Abmelden</button>${p.boss ? "" : html`<button class="btn btn-danger" data-act="account-del">Konto löschen</button>`}</div>`
         : html`<p class="muted" style="margin:8px 0 14px">Ohne Konto liegen deine Songs nur auf diesem Gerät. Mit Konto hast du sie überall und kannst sie teilen.</p><div class="row-btns"><a class="btn btn-main" href="#/anmelden/neu">Konto erstellen</a><a class="btn btn-ghost" href="#/anmelden">Anmelden</a></div>`)}
+      ${update.state.now ? sec("Version", html`<p class="muted" style="margin:8px 0 14px">iTape ${update.state.now}${update.ready() ? `, ${update.state.next} ist verfügbar.` : " ist aktuell."}</p>${update.ready() ? html`<button class="btn btn-main" data-act="update">Updaten</button>` : ""}`) : ""}
       ${sec("Design", html`<div class="row-btns" style="margin-top:12px">${[["dark", "Dunkel"], ["light", "Hell"]].map(([k, t]) => html`<button class="btn btn-ghost" data-act="theme" data-t="${k}" aria-pressed="${NCTheme.get() === k}">${t}</button>`)}</div>`)}
       <nav class="legal-links" aria-label="Rechtliches">${LEGAL.map(([f, t]) => html`<a href="${f}.html">${t}</a>`)}</nav></div>`;
   },
@@ -328,6 +330,7 @@ function bar(name, arg, out, sub) {
 let lastRoute = null;
 function render() {
   if (location.hash === "#preis") { store.del("pay"); location.replace("#/einstellungen"); } // Bezahlseite abgebrochen
+  if (location.hash === "#update") { location.replace("#/"); toast("iTape sucht nach dem Update."); update.force().catch(() => toast("Das Update ließ sich nicht laden.")); }
   const hash = location.hash.slice(1), share = hash.match(/^s=([\w-]+)(?:\/(.+))?$/);
   if (guest && guest.token !== share?.[1]) { if (P.now()?.song.link?.token === guest.token) away = guest; guest = null; if (!share) background(); }
   if (share && !guest) { guest = { token: share[1] }; openGuest(pass(share[1])); }
@@ -450,6 +453,10 @@ const actions = {
       <div class="lists"><h2>Playlists</h2>${lib.playlists.map((x) => html`<a href="#/playlist/${x.id}">${cover(x.songs.map(song).find(Boolean))}<span class="cut">${x.title}</span></a>`)}<button data-act="pl-new"><span class="cover">${icon("plus")}</span>Neue Playlist</button></div>
       <a class="plan-line" href="#/einstellungen"><b class="cut">${api.loggedIn() ? api.email() : "Ohne Konto"}</b><span class="sub">${p.boss ? "Besitzer, " + count(lib.songs.length) : `${p.abo ? "Abo aktiv" : "Gratis"}, ${lib.songs.length} von ${p.limit ?? 20} Songs`}</span></a>`;
     drawer.showModal();
+  },
+  async update() {
+    const l = (await update.notes()).split("\n").map((x) => x.replace(/^- /, "").trim()).filter(Boolean);
+    form("iTape " + update.state.next, html`<ul class="news">${l.map((n) => html`<li>${n}</li>`)}</ul>`, "Updaten", update.apply, false, "Später");
   },
   news: () => openSheet(html`<h2>Neuigkeiten</h2><ul class="news">${news.map((n) => html`<li>${n}</li>`)}</ul>`),
   slide: (d) => { held = true; slideTo(+d.i); },
@@ -585,7 +592,7 @@ addEventListener("keydown", (e) => { if (e.code === "Space" && !e.target.closest
 addEventListener("hashchange", render);
 addEventListener("tapes-logout", () => { P.stop(); lib = EMPTY; loaded = false; location.hash = "#/anmelden"; toast("Bitte melde dich neu an."); });
 for (const n of ["online", "offline"]) addEventListener(n, () => { if (n === "online" && (!guest || guest.data)) background(); else render(); });
-document.addEventListener("visibilitychange", () => { if (!document.hidden && (Date.now() - loadedAt > 120000 || Date.now() - store.get("pay", 0) < 3600000) && (!guest || guest.data)) background(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) update.check(); if (!document.hidden && (Date.now() - loadedAt > 120000 || Date.now() - store.get("pay", 0) < 3600000) && (!guest || guest.data)) background(); });
 
 // iPhone-Startbild: in der Größe dieses Geräts malen (statt 30 fertiger Bilder)
 function splash() {
@@ -614,4 +621,4 @@ if (api.loggedIn()) push.renew();
 splash();
 // Ein geteilter Link landet im schon offenen App-Fenster
 window.launchQueue?.setConsumer((p) => { const h = p.targetURL && new URL(p.targetURL).hash; if (h?.startsWith("#s=")) location.hash = h; });
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+update.init(() => { if (update.ready() || location.hash === "#/einstellungen") render(); }).catch(() => {});

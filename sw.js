@@ -1,12 +1,26 @@
 // Service Worker: sorgt dafür, dass die App auch ohne Internet startet und Cover gespeichert bleiben.
 // Songs für offline speichert js/offline.js selbst (Cache "tapes-audio").
-const SHELL = "tapes-shell-9", COVERS = "tapes-covers";
+const VERSION = "1.6.0"; // muss zu VERSION.txt passen
+const SHELL = "tapes-shell-" + VERSION, COVERS = "tapes-covers";
 const FILES = ["./", "style.css", "nc-theme.js", "neuigkeiten.txt", "manifest.webmanifest", "icon-small.svg", "icon-192.png", "icon-180.png", "icon-512.png", "fonts/Geist-Variable.woff2",
-  "js/app.js", "js/util.js", "js/config.js", "js/api.js", "js/local.js", "js/push.js", "js/offline.js", "js/player.js", "js/parts.js", "js/upload.js", "js/art.js", "js/pcm.js", "js/pcm-worker.js", "js/mp3-worker.js", "vendor/lamejs.js", ...Array.from({ length: 12 }, (_, n) => `art/${n}.jpg`)];
+  "js/app.js", "js/util.js", "js/config.js", "js/api.js", "js/local.js", "js/push.js", "js/offline.js", "js/player.js", "js/parts.js", "js/upload.js", "js/art.js", "js/update.js", "js/pcm.js", "js/pcm-worker.js", "js/mp3-worker.js", "vendor/lamejs.js", ...Array.from({ length: 12 }, (_, n) => `art/${n}.jpg`)];
 
-self.addEventListener("install", (e) => e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "no-cache" })))).then(() => skipWaiting())));
+// Neue Versionen werden nur geladen. Welche benutzt wird, steht in "tapes-use" und ändert sich erst mit „Updaten“ (js/update.js).
+self.addEventListener("install", (e) => e.waitUntil((async () => {
+  const c = await caches.open(SHELL);
+  await Promise.all(FILES.map(async (f) => {
+    const r = await fetch(f + "?v=" + VERSION, { cache: "reload" }); // mit Version, damit nie eine alte Datei aus einem Zwischenspeicher kommt
+    if (!r.ok) throw new Error(f + ": " + r.status);
+    await c.put(f, r);
+  }));
+  await skipWaiting();
+})()));
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
-  for (const k of await caches.keys()) if (k.startsWith("tapes-shell-") && k !== SHELL) await caches.delete(k);
+  const use = await caches.open("tapes-use"), now = await (await use.match("now"))?.text();
+  const keep = now && await caches.has("tapes-shell-" + now) ? now : VERSION;
+  if (keep !== now) await use.put("now", new Response(keep));
+  await use.put("next", new Response(VERSION));
+  for (const k of await caches.keys()) if (k.startsWith("tapes-shell-") && k !== SHELL && k !== "tapes-shell-" + keep) await caches.delete(k);
   await clients.claim();
 })()));
 
@@ -17,14 +31,10 @@ self.addEventListener("fetch", (e) => {
   if (u.origin === location.origin && u.href.startsWith(registration.scope) && !u.pathname.includes("/storage/") && !u.pathname.endsWith(".html")) e.respondWith(shell(e.request));
 });
 
-// Erst das Netz (damit Updates sofort da sind), nach 4 Sekunden oder offline der gespeicherte Stand.
 async function shell(req) {
-  const cache = await caches.open(SHELL);
-  const key = req.mode === "navigate" ? "./" : req.url.split("?")[0];
-  const net = fetch(req.mode === "navigate" ? req.url : req, { cache: "no-cache" }).then((r) => { if (r.ok) cache.put(key, r.clone()); return r; });
-  net.catch(() => {});
-  const timeout = new Promise((_, no) => setTimeout(no, 4000));
-  try { return await Promise.race([net, timeout]); } catch { return await cache.match(key) ?? net; }
+  const now = await (await (await caches.open("tapes-use")).match("now"))?.text();
+  const hit = now && await (await caches.open("tapes-shell-" + now)).match(req.mode === "navigate" ? "./" : req.url.split("?")[0]);
+  return hit || fetch(req);
 }
 
 // Cover ändern sich nie (neues Bild = neuer Name), darum zuerst aus dem Speicher. Der Schlüssel läuft ab, der Name bleibt.
