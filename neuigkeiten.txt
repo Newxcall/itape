@@ -1,4 +1,1 @@
-- Neue, aufgeräumte Startseite
-- Oben siehst du Neuigkeiten und die letzte Reaktion auf deine Songs
-- Darunter stehen Playlists und alle Songs, getrennt
-- Hinzufügen sitzt jetzt oben rechts und verdeckt nichts mehr
+- Behoben: Pebble und der Sperrbildschirm zeigen Titel und Cover jetzt auch bei Songs ohne eigenes Bild

@@ -185,7 +185,7 @@ async function send() {
     try {
       const r = await it.ready;
       update(it, "Wird hochgeladen", 0);
-      const cover = await upload("cover", it.cover ?? art.blob(it.art), "jpg");
+      const cover = await upload("cover", it.cover ?? await art.blob(it.art), "jpg");
       const path = await upload("audio", r.blob, r.ext, (p) => update(it, "Wird hochgeladen, " + Math.round(p * 100) + " %", p));
       const made = await call("song_create", { title: it.title, artist: it.artist, notes: it.notes, cover, path, size: r.blob.size, duration: r.duration, peaks: r.peaks });
       ids.push(made.id); items = items.filter((x) => x !== it); ok++;

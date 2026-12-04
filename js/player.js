@@ -95,8 +95,8 @@ audio.volume = store.get("volume", 1);
 const ms = navigator.mediaSession;
 function session({ song, version }) {
   if (!ms) return;
-  const art = song.coverUrl ? [{ src: full(song.coverUrl), sizes: "640x640", type: "image/jpeg" }] : [{ src: art.url(art.of(song.id)), sizes: "640x640", type: "image/jpeg" }];
-  ms.metadata = new MediaMetadata({ title: song.title, artist: song.artist || "iTape", album: song.versions.length > 1 ? version.label : "", artwork: art });
+  const artwork = song.coverUrl ? [{ src: full(song.coverUrl), sizes: "640x640", type: "image/jpeg" }] : [{ src: art.url(art.of(song.id)), sizes: "640x640", type: "image/jpeg" }];
+  ms.metadata = new MediaMetadata({ title: song.title, artist: song.artist || "iTape", album: song.versions.length > 1 ? version.label : "", artwork });
 }
 function posState() {
   const d = audio.duration;

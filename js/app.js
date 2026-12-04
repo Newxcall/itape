@@ -469,7 +469,7 @@ function addTo(s) {
 }
 const edit = (s) => form("Angaben bearbeiten", html`${field("Titel", "title", s.title)}${field("Künstler", "artist", s.artist)}<label class="field"><span>Notizen (siehst nur du)</span><textarea name="notes">${s.notes}</textarea></label>
   <label class="field"><span>Neues Bild</span><input name="cover" type="file" accept="image/*"></label><div class="field"><span>Oder ein Farbverlauf</span>${up.swatches()}</div>`, "Speichern", async (f) => {
-  const file = f.get("cover"), pic = file?.size ? await up.coverJpg(file) : f.get("art") !== null ? art.blob(+f.get("art")) : null, cover = pic ? await api.upload("cover", pic, "jpg") : undefined;
+  const file = f.get("cover"), pic = file?.size ? await up.coverJpg(file) : f.get("art") !== null ? await art.blob(+f.get("art")) : null, cover = pic ? await api.upload("cover", pic, "jpg") : undefined;
   await act("song_update", { id: s.id, title: f.get("title"), artist: f.get("artist"), notes: f.get("notes"), cover });
 });
 
