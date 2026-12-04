@@ -1,8 +1,8 @@
 // Service Worker: sorgt dafür, dass die App auch ohne Internet startet und Cover gespeichert bleiben.
 // Songs für offline speichert js/offline.js selbst (Cache "tapes-audio").
-const SHELL = "tapes-shell-4", COVERS = "tapes-covers";
+const SHELL = "tapes-shell-5", COVERS = "tapes-covers";
 const FILES = ["./", "style.css", "nc-theme.js", "manifest.webmanifest", "icon-small.svg", "icon-192.png", "icon-180.png", "icon-512.png", "fonts/Geist-Variable.woff2",
-  "js/app.js", "js/util.js", "js/config.js", "js/api.js", "js/local.js", "js/offline.js", "js/player.js", "js/parts.js", "js/upload.js", "js/mp3-worker.js", "vendor/lamejs.js"];
+  "js/app.js", "js/util.js", "js/config.js", "js/api.js", "js/local.js", "js/push.js", "js/offline.js", "js/player.js", "js/parts.js", "js/upload.js", "js/mp3-worker.js", "vendor/lamejs.js"];
 
 self.addEventListener("install", (e) => e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "no-cache" })))).then(() => skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
@@ -36,3 +36,18 @@ async function cover(url, u) {
   if (r.ok) await cache.put(key, r.clone());
   return r;
 }
+
+// ---------- Mitteilungen ----------
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data.json(); } catch { /* leer */ }
+  e.waitUntil(registration.showNotification(d.title ?? "iTape", { body: d.body, icon: "icon-192.png", tag: d.tag, data: d.url ?? "#/" }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const url = new URL(e.notification.data, registration.scope).href, open = (await clients.matchAll({ type: "window" })).find((c) => !c.url.includes("#s="));
+    if (open) { await open.focus(); return open.navigate(url).catch(() => clients.openWindow(url)); }
+    return clients.openWindow(url);
+  })());
+});

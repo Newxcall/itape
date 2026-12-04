@@ -7,9 +7,10 @@ const audio = document.getElementById("audio");
 // Einträge der Warteschlange: { song, version } (nur Kennungen – Titel und Adressen kommen immer frisch aus der Bibliothek)
 export const state = { queue: [], index: -1, playing: false };
 let lookup = () => null, refresh = async () => {}, notify = () => {}, tick = () => {};
+let heard = 0, lastAt = 0, listened = () => {}; // gehörte Sekunden des laufenden Songs
 let loadNo = 0, blobUrl = null, prepared = null, retried = false, wantSeek = 0;
 
-export function setup(o) { ({ lookup, refresh, notify, tick } = o); }
+export function setup(o) { ({ lookup, refresh, notify, tick, listened } = o); }
 // Findet Song und Version; ohne feste Version gilt immer die aktuelle.
 export function resolve(item) {
   const song = item && lookup(item.song);
@@ -34,7 +35,7 @@ function setSrc(src, at, isBlob) {
 async function load(at = 0) {
   const no = ++loadNo, t = now();
   if (!t) return stop();
-  state.playing = true; retried = false;
+  state.playing = true; retried = false; heard = 0;
   const id = t.version.id;
   if (prepared?.id === id) { const p = prepared; prepared = null; setSrc(p.url, at, true); }
   else if (offline.saved.has(id)) {
@@ -105,11 +106,19 @@ if (ms) for (const [name, fn] of Object.entries({ play: () => audio.paused && to
 }
 
 audio.addEventListener("loadedmetadata", () => { if (wantSeek) { audio.currentTime = wantSeek; wantSeek = 0; } posState(); tick(); });
-audio.addEventListener("timeupdate", () => tick());
+audio.addEventListener("timeupdate", () => {
+  const step = audio.currentTime - lastAt, t = now(); lastAt = audio.currentTime;
+  if (t && heard >= 0 && step > 0 && step < 3) {
+    heard += step;
+    if (heard >= Math.min(8, (duration() || 16) / 2)) { heard = -1; listened(t); }
+  }
+  tick();
+});
 audio.addEventListener("seeked", () => { posState(); tick(); });
 audio.addEventListener("playing", () => { retried = false; state.playing = true; if (ms) ms.playbackState = "playing"; posState(); notify(); });
 audio.addEventListener("pause", () => { if (audio.ended || audio.error) return; state.playing = false; if (ms) ms.playbackState = "paused"; notify(); });
 audio.addEventListener("ended", () => {
+  heard = 0;
   if (state.index < state.queue.length - 1) return next();
   state.playing = false; if (ms) ms.playbackState = "paused"; notify();
 });

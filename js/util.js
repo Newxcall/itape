@@ -45,9 +45,9 @@ export function menu(title, items) {
 }
 
 // Formular im Blatt. save() darf einen Fehler werfen, dann bleibt das Blatt mit der Meldung offen.
-export function form(title, fields, button, save, danger = false) {
+export function form(title, fields, button, save, danger = false, no = "Abbrechen") {
   openSheet(html`<form><h2>${title}</h2>${fields}<p class="err" role="alert"></p><div class="row-btns">
-    <button class="btn ${danger ? "btn-danger" : "btn-main"}">${button}</button><button type="button" class="btn btn-ghost" data-x>Abbrechen</button></div></form>`);
+    <button class="btn ${danger ? "btn-danger" : "btn-main"}">${button}</button><button type="button" class="btn btn-ghost" data-x>${no}</button></div></form>`);
   const f = $("form", sheet), b = $(".btn", f);
   $("[data-x]", f).onclick = closeSheet;
   f.onsubmit = async (e) => {

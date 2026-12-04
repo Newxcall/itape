@@ -4,6 +4,7 @@ import * as P from "./player.js";
 import * as offline from "./offline.js";
 import * as up from "./upload.js";
 import * as local from "./local.js";
+import * as push from "./push.js";
 import { cover, wave, comments, drawPlayer, openBig, closeBig, setTab, setGuest, tick } from "./parts.js";
 import { $, $$, html, icon, time, mb, store, toast, menu, form, field, openSheet, closeSheet } from "./util.js";
 
@@ -40,6 +41,7 @@ const tryAct = (action, body, msg) => act(action, body).then(() => msg && toast(
 // ---------- Seiten ----------
 const day = (t) => new Date(t * 1000).toLocaleDateString("de-DE", { day: "numeric", month: "short", year: new Date(t * 1000).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
 const length = (sec) => { const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60; return h ? `${h} Std. ${m} Min.` : m ? `${m} Min. ${Math.floor(sec % 60)} Sek.` : `${Math.floor(sec)} Sek.`; };
+const sendBtn = (kind, x, cls = "icon") => html`<button class="${cls}" data-act="share" data-kind="${kind}" data-id="${x.id}" aria-label="${x.title} senden" title="Senden">${icon("share")}</button>`;
 // Zeile in einer Liste. Mit Nummer (in Playlists) steht vorn die Nummer, sonst das Cover.
 const row = (s, list, extra = "", n = 0) => {
   const v = currentOf(s), here = offline.saved.has(v.id), shared = !guest && lib.shares.some((x) => x.active && x.target === s.id);
@@ -47,12 +49,12 @@ const row = (s, list, extra = "", n = 0) => {
     <span style="min-width:0"><b class="cut">${s.title}</b><span class="sub cut num">${[n ? "" : s.artist, guest ? "" : day(s.created), v.duration ? time(v.duration) : ""].filter(Boolean).join(" · ")}</span></span>
     <span class="end">${here ? html`<span role="img" aria-label="Offline gespeichert" title="Offline gespeichert">${icon("down")}</span>` : ""}${shared ? html`<span role="img" aria-label="Geteilt" title="Geteilt">${icon("globe")}</span>` : ""}</span></button>
     ${guest ? html`<a class="icon" href="#s=${guest.token}/${s.id}" aria-label="${s.title} öffnen"><svg style="transform:scaleX(-1)"><use href="#i-back"/></svg></a>`
-      : html`<button class="icon" data-act="menu" data-id="${s.id}" ${extra} aria-label="Mehr zu ${s.title}">${icon("more")}</button>`}</li>`;
+      : html`${sendBtn("song", s)}<button class="icon" data-act="menu" data-id="${s.id}" ${extra} aria-label="Mehr zu ${s.title}">${icon("more")}</button>`}</li>`;
 };
 // Kachel auf der Startseite: Cover mit Abspielknopf, darunter Titel, Künstler und die drei Punkte
 const tile = (o) => html`<li class="tile" data-song="${o.menu === "menu" ? o.id : ""}"><a href="${o.href}">${cover(o.song)}<b class="cut">${o.title}</b><span class="sub cut">${o.sub}</span></a>
   ${o.song ? html`<button class="go" data-act="play" data-id="${o.song.id}" data-list="${o.list}" aria-label="${o.title} abspielen">${icon("play")}</button>` : ""}
-  <button class="dots" data-act="${o.menu}" data-id="${o.id}" aria-label="Mehr zu ${o.title}">${icon("more")}</button></li>`;
+  ${sendBtn(o.menu === "menu" ? "song" : "playlist", o, "dots send")}<button class="dots" data-act="${o.menu}" data-id="${o.id}" aria-label="Mehr zu ${o.title}">${icon("more")}</button></li>`;
 const loose = () => { const used = new Set(lib.playlists.flatMap((p) => p.songs)); return lib.songs.filter((s) => !used.has(s.id)); };
 // Aufbau von Playlist und Song: links das Cover, rechts Titel, Abspielknopf und Inhalt
 const split = (s, title, sub, buttons, body) => html`<div class="split"><div class="art">${cover(s, true)}</div><div class="side"><div class="song-info"><div style="min-width:0"><h1>${title}</h1><p class="sub">${sub}</p></div><div class="acts">${buttons}</div></div>${body}</div></div>`;
@@ -64,6 +66,14 @@ function visible() {
   const l = lib.songs.filter((s) => (!filter.fav || s.fav) && (!q || (s.title + " " + s.artist).toLowerCase().includes(q)));
   return by ? l.sort(by) : l;
 }
+// ---------- Zuhörer ----------
+const heard = () => (lib.plays ?? []).filter((p) => song(p.song));
+const plays = (id) => heard().filter((p) => p.song === id).reduce((a, p) => a + p.n, 0);
+const times = (n) => n + "-mal";
+const ago = (t) => { const m = Math.max(0, Math.floor((Date.now() / 1000 - t) / 60)); return m < 2 ? "gerade eben" : m < 60 ? `vor ${m} Min.` : m < 1440 ? `vor ${Math.floor(m / 60)} Std.` : m < 2880 ? "gestern" : "am " + day(t); };
+const people = (list) => html`<ul class="rows">${list.map((p) => { const s = song(p.song); return html`<li class="row"><a class="open" href="#/song/${s.id}">${cover(s)}<span style="min-width:0"><b class="cut">${p.name || "Ohne Namen"}</b><span class="sub cut">${s.title}, ${ago(p.last)}</span></span><span class="end num">${times(p.n)}</span></a></li>`; })}</ul>`;
+const bell = () => push.state() === "aus" ? html`<p style="margin-top:14px"><button class="btn btn-ghost" data-act="push">${icon("bell")}Mitteilung bekommen, wenn jemand zuhört</button></p>` : "";
+
 const listHtml = () => {
   const l = visible();
   return l.length ? html`<ul class="rows">${l.map((s) => row(s, "lib"))}</ul>` : html`<p class="muted">${filter.q ? "Kein Song passt zur Suche." : "Noch keine Favoriten. Tippe bei einem Song auf die drei Punkte."}</p>`;
@@ -71,11 +81,29 @@ const listHtml = () => {
 
 const pages = {
   library() {
-    if (!lib.songs.length && !lib.playlists.length) return loaded ? html`<div class="blank"><h1>Noch keine Songs</h1><p class="muted">${api.loggedIn() ? "Lade deinen ersten Song hoch. Am PC kannst du ihn einfach ins Fenster ziehen." : "Leg einfach los: 20 Songs gehen ohne Konto. Sie liegen dann nur auf diesem Gerät."}</p>
+    if (!lib.songs.length && !lib.playlists.length) return loaded ? html`<div class="blank"><span class="disc" aria-hidden="true"></span><h1>Noch keine Songs</h1><p class="muted">${api.loggedIn() ? "Lade deinen ersten Song hoch. Am PC kannst du ihn einfach ins Fenster ziehen." : "Leg einfach los: 20 Songs gehen ohne Konto. Sie liegen dann nur auf diesem Gerät."}</p>
       ${api.loggedIn() ? "" : html`<p style="margin-top:14px"><a class="btn btn-ghost" href="#/anmelden">Ich habe schon ein Konto</a></p>`}</div>` : html`<p class="muted blank">Wird geladen</p>`;
-    return html`<h1 class="sr">Bibliothek</h1><ul class="tiles">
-      ${lib.playlists.map((p) => { const first = p.songs.map(song).find(Boolean); return tile({ id: p.id, title: p.title, sub: first?.artist || count(p.songs.length), song: first, href: "#/playlist/" + p.id, list: p.id, menu: "pl-menu" }); })}
-      ${loose().map((s) => tile({ id: s.id, title: s.title, sub: s.artist || currentOf(s).label, song: s, href: "#/song/" + s.id, list: "loose", menu: "menu" }))}</ul>`;
+    const last = song(store.get("last")) ?? lib.songs[0], v = last && currentOf(last);
+    return html`<div class="home"><h1 class="sr">Bibliothek</h1>
+      ${last ? html`<section class="hero" data-song="${last.id}"><a href="#/song/${last.id}" aria-label="${last.title} öffnen">${cover(last, true)}</a><div class="info"><p class="sub">${store.get("last") === last.id ? "Zuletzt gehört" : "Neuester Song"}</p>
+        <h2><a href="#/song/${last.id}">${last.title}</a></h2><p class="sub">${[last.artist, plays(last.id) ? times(plays(last.id)) + " über Links gehört" : ""].filter(Boolean).join(" · ")}</p>
+        ${wave(last, v, false)}<div class="row-btns"><button class="btn btn-main" data-act="play" data-id="${last.id}" data-list="all">${icon("play")}Abspielen</button><button class="btn btn-ghost" data-act="share" data-kind="song" data-id="${last.id}">${icon("share")}Senden</button></div></div></section>` : ""}
+      <section class="sec"><div class="sec-head"><h2>Bibliothek</h2><a href="#/songs">Alle Songs</a></div><ul class="tiles">
+      ${lib.playlists.map((p) => { const first = p.songs.map(song).find(Boolean); return tile({ id: p.id, title: p.title, sub: "Playlist, " + count(p.songs.length), song: first, href: "#/playlist/" + p.id, list: p.id, menu: "pl-menu" }); })}
+      ${loose().map((s) => tile({ id: s.id, title: s.title, sub: s.artist || currentOf(s).label, song: s, href: "#/song/" + s.id, list: "loose", menu: "menu" }))}</ul></section>
+      ${api.loggedIn() ? html`<section class="sec"><div class="sec-head"><h2>Zuhörer</h2>${heard().length ? html`<a href="#/zuhoerer">Alle Zuhörer</a>` : ""}</div>${heard().length ? people(heard().slice(0, 5)) : html`<p class="muted">Sende einen Song. Hier siehst du dann, wer ihn gehört hat und wie oft.</p>`}${bell()}</section>` : ""}</div>`;
+  },
+
+  zuhoerer() {
+    const all = heard(), sum = (l) => l.reduce((a, p) => a + p.n, 0), who = new Map(), top = lib.songs.map((s) => ({ s, n: plays(s.id) })).filter((x) => x.n).sort((a, b) => b.n - a.n);
+    for (const p of all) { const k = p.name.toLowerCase(), o = who.get(k) ?? { name: p.name, n: 0, songs: 0, last: 0 }; o.n += p.n; o.songs++; o.last = Math.max(o.last, p.last); who.set(k, o); }
+    const named = [...who.values()].filter((o) => o.name).length;
+    return html`<div class="page"><div class="head"><h1>Zuhörer</h1></div>
+      ${all.length ? html`<dl class="nums"><div><dt>Wiedergaben</dt><dd class="num">${sum(all)}</dd></div><div><dt>Leute</dt><dd class="num">${named}</dd></div><div><dt>Gehörte Songs</dt><dd class="num">${top.length}</dd></div></dl>
+        <section class="sec"><h2>Songs</h2><ul class="rows">${top.map(({ s, n }) => html`<li class="row" data-song="${s.id}"><a class="open" href="#/song/${s.id}">${cover(s)}<span style="min-width:0"><b class="cut">${s.title}</b><span class="bar-n" style="--n:${(n / top[0].n) * 100}%"></span></span><span class="end num">${times(n)}</span></a></li>`)}</ul></section>
+        <section class="sec"><h2>Leute</h2><ul class="rows">${[...who.values()].sort((a, b) => b.n - a.n).map((o) => html`<li class="who"><span style="min-width:0"><b class="cut">${o.name || "Ohne Namen"}</b><span class="sub">${count(o.songs)}, zuletzt ${ago(o.last)}</span></span><span class="num">${times(o.n)}</span></li>`)}</ul></section>
+        <section class="sec"><h2>Zuletzt</h2>${people(all.slice(0, 30))}</section>` : html`<p class="muted">Noch hat niemand über einen Link zugehört. Sende einen Song, dann siehst du hier, wer ihn gehört hat und wie oft.</p>`}
+      ${bell()}<p class="small muted" style="margin-top:22px">Gezählt wird nach ein paar Sekunden Wiedergabe über einen Teilen-Link. Namen geben die Zuhörer selbst an.</p></div>`;
   },
 
   songs() {
@@ -105,6 +133,9 @@ const pages = {
       html`<div style="margin-top:22px">${wave(s, v)}<div class="times num"><span>${time(v.duration)}</span></div></div>
       ${s.notes ? html`<section class="sec"><h2>Notizen</h2><p class="notes">${s.notes}</p></section>` : ""}
       <section class="sec"><h2>Kommentare</h2>${comments(s, v, !guest)}</section>
+      ${guest || !api.loggedIn() ? "" : html`<section class="sec"><div class="sec-head"><h2>Zuhörer</h2>${plays(id) ? html`<span class="sub num">${times(plays(id))} gehört</span>` : ""}</div>${plays(id)
+        ? html`<ul class="rows">${heard().filter((p) => p.song === id).map((p) => html`<li class="who"><span style="min-width:0"><b class="cut">${p.name || "Ohne Namen"}</b><span class="sub">zuletzt ${ago(p.last)}</span></span><span class="num">${times(p.n)}</span></li>`)}</ul>`
+        : html`<p class="muted">Noch niemand. Sende den Song, dann siehst du hier, wer ihn gehört hat.</p>`}</section>`}
       ${guest ? "" : html`<section class="sec"><h2>Versionen</h2><label class="wide"><input class="sr" type="file" id="newver" data-id="${id}" accept="${up.ACCEPT}">${icon("plus")}Neue Version</label>
         <ul class="rows">${s.versions.map((x, i) => html`<li class="row"><button class="open nr" data-act="play-v" data-id="${id}" data-v="${x.id}"><span class="no num">${s.versions.length - i}</span><span style="min-width:0"><b class="cut">${x.label}</b><span class="sub num">${day(x.created)} · ${time(x.duration)} · ${mb(x.size)}</span></span>
           <span class="end">${x.id === s.current ? "Aktuell" : ""}</span></button><button class="icon" data-act="v-menu" data-id="${id}" data-v="${x.id}" aria-label="Mehr zu ${x.label}">${icon("more")}</button></li>`)}</ul>
@@ -119,7 +150,8 @@ const pages = {
     const n = lib.songs.length, sec = (title, body) => html`<section class="sec"><h2>${title}</h2>${body}</section>`;
     return html`<div class="page"><div class="head"><h1>Einstellungen</h1></div>
       <section><h2>Songs</h2><p class="muted" style="margin:8px 0 12px">${p.boss ? `${mb(lib.used)} von 1024 MB belegt, ${count(n)}.` : `${n} von ${p.limit ?? 20} Songs.`}</p><div class="prog" style="--p:${Math.min(100, p.boss ? (lib.used / GB) * 100 : (n / (p.limit ?? 20)) * 100)}%"><i></i></div></section>
-      ${p.boss ? "" : sec("Abo", aboHtml(p, on))}
+      ${sec("Abo", html`${plans(p)}${aboHtml(p, on)}`)}
+      ${on ? sec("Mitteilungen", pushHtml()) : ""}
       ${ios ? sec("Als App installieren", html`<p class="muted" style="margin-top:8px">In Safari unten auf Teilen tippen, dann auf „Zum Home-Bildschirm“.${on ? "" : " Das schützt auch deine Songs: Safari löscht sie sonst, wenn du die Seite länger nicht öffnest."}</p>`) : ""}
       ${on ? sec("Offline", html`<p class="muted" style="margin-top:8px">${offline.saved.size ? count(offline.saved.size) + " auf diesem Gerät gespeichert." : "Noch nichts gespeichert."} Favoriten lädt die App von selbst herunter.</p>`) : ""}
       ${sec("Konto", on ? html`<p class="muted" style="margin:8px 0 14px">${api.email()}</p><div class="row-btns"><button class="btn btn-ghost" data-act="logout">Abmelden</button>${p.boss ? "" : html`<button class="btn btn-danger" data-act="account-del">Konto löschen</button>`}</div>`
@@ -130,11 +162,18 @@ const pages = {
 };
 const LEGAL = [["impressum", "Impressum"], ["datenschutz", "Datenschutz"], ["agb", "AGB"], ["widerruf", "Widerruf"], ["kuendigen", "Verträge hier kündigen"]];
 const usage = () => lib.plan?.boss || !lib.plan ? "" : html`<p class="sub">${lib.songs.length} von ${lib.plan.limit} Songs${lib.plan.abo ? "" : html`, <a href="#/einstellungen">mehr Platz</a>`}</p>`;
+const plans = (p) => html`<div class="plans">${[[!p.abo && !p.boss, "Gratis", "0 €", "20 Songs"], [!!p.abo, "Abo", "3,99 € im Monat", "100 Songs"]].map(([now, t, price, what]) => html`<div class="${now ? "now-plan" : ""}"><b>${t}</b><span>${what}</span><span class="sub">${price}</span><span class="state">${now ? "Aktiv" : "Nicht aktiv"}</span></div>`)}</div>`;
+function pushHtml() {
+  const st = push.state(), text = { an: "An. Du bekommst eine Mitteilung, wenn jemand deinen Song über einen Link hört.", aus: "Du kannst eine Mitteilung bekommen, wenn jemand deinen Song über einen Link hört.", gesperrt: "Mitteilungen sind für iTape gesperrt. Erlaube sie in den Einstellungen deines Geräts oder Browsers.",
+    app: "Auf dem iPhone gehen Mitteilungen nur in der installierten App. In Safari auf Teilen tippen, dann auf „Zum Home-Bildschirm“.", nein: "Dieser Browser kann keine Mitteilungen empfangen." }[st];
+  return html`<p class="muted" style="margin:8px 0 14px">${text}</p>${st === "an" || st === "aus" ? html`<button class="btn btn-ghost" data-act="push">${st === "an" ? "Ausschalten" : "Einschalten"}</button>` : ""}`;
+}
 function aboHtml(p, on) {
   const p1 = (t) => html`<p class="muted" style="margin:8px 0 14px">${t}</p>`;
+  if (p.boss) return p1(`Du bist der Besitzer und brauchst kein Abo. Deine Songs haben keine Grenze. Andere können das Abo ${p.sale ? "kaufen." : "noch nicht kaufen, der Verkauf ist aus."}`);
   if (p.gift) return p1("Für dich ist das Abo kostenlos freigeschaltet.");
   if (p.abo) return html`${p1(`100 Songs sind freigeschaltet.${p.until ? (p.cancelled ? " Dein Abo endet am " : " Nächste Zahlung am ") + new Date(p.until * 1000).toLocaleDateString("de-DE") + "." : ""}`)}<button class="btn btn-ghost" data-act="abo-portal">Abo verwalten oder kündigen</button>`;
-  const offer = p1("100 Songs statt 20, für 3,99 € im Monat. Jederzeit zum Ende des bezahlten Monats kündbar.");
+  const offer = p1("Das Abo ist nicht aktiv. Du kannst es jederzeit zum Ende des bezahlten Monats kündigen.");
   if (!on) return html`${offer}<p class="small muted">Dafür brauchst du ein Konto.</p>`;
   return html`${offer}${Date.now() - store.get("pay", 0) < 3600000 ? html`<p class="small" style="margin-bottom:12px">Schon bezahlt? Die Freischaltung dauert meist nur ein paar Sekunden.</p>` : ""}
     <div class="row-btns">${p.sale ? html`<button class="btn btn-main" data-act="abo-buy">Abo abschließen</button>` : html`<button class="btn btn-main" disabled>Bald verfügbar</button>`}<button class="btn btn-ghost" data-act="abo-key">Schlüssel einlösen</button></div>
@@ -184,6 +223,18 @@ async function openGuest(password) {
   try { guest.data = await call("share_open", { token: guest.token, password }, true); guest.need = false; loadedAt = Date.now(); if (password) sessionStorage.setItem("tapes.pw." + guest.token, password); }
   catch (e) { guest.need = !!e.needPassword; guest.error = guest.need && !password ? "" : e.message; }
   render();
+  if (guest?.data) askName();
+}
+// Eigene Links zählen nicht mit
+const mine = () => lib.shares.some((s) => s.token === guest.token);
+function askName() {
+  if (mine() || store.get("name") || sessionStorage.getItem("tapes.noname")) return;
+  sessionStorage.setItem("tapes.noname", "1");
+  form("Wer hört zu?", html`${field("Dein Name", "n", "", html`maxlength="40" required`)}<p class="small muted">${guest.data.songs[0]?.artist || "Wer dir den Link geschickt hat,"} sieht dann, dass du zugehört hast.</p>`, "Weiter", (f) => { store.set("name", f.get("n").trim()); render(); }, false, "Ohne Namen");
+}
+function listened({ song: s }) {
+  if (!guest) { store.set("last", s.id); return; }
+  if (!mine()) call("share_listen", { token: guest.token, password: guest.password, song: s.id, name: store.get("name", "") }, true).catch(() => {});
 }
 
 // ---------- Kopfzeile ----------
@@ -196,7 +247,7 @@ function bar(name, arg, out, sub) {
   else if (!out) {
     if (name === "library") { l = html`${b("nav", "menu", "Menü")}${brand}`; r = html`${search}${api.loggedIn() ? "" : html`<a class="btn btn-ghost top" href="#/anmelden">Anmelden</a>`}<a class="icon sq" href="#/einstellungen" aria-label="Einstellungen" title="Einstellungen">${icon("set")}</a>`; }
     else l = back("#/", "Zurück zur Bibliothek");
-    if ((name === "song" || name === "playlist") && (name === "song" ? song(arg) : pl(arg))) r = html`${b("share", "link", "Teilen", arg, html`data-kind="${name}"`)}${search}${b(name === "song" ? "menu" : "pl-menu", "more", "Mehr", arg, html`data-here="1"`)}`;
+    if ((name === "song" || name === "playlist") && (name === "song" ? song(arg) : pl(arg))) r = html`${b("share", "share", "Senden", arg, html`data-kind="${name}"`)}${search}${b(name === "song" ? "menu" : "pl-menu", "more", "Mehr", arg, html`data-here="1"`)}`;
   }
   $("#bar").innerHTML = html`<div>${l}</div><div>${r}</div>`;
 }
@@ -220,8 +271,8 @@ function render() {
   if (out) loginView(arg === "neu");
   else main.innerHTML = guest ? guestView(share[2]) : pages[name](arg);
   if (!guest && !out && name === "hochladen") up.mount();
-  document.title = guest?.data?.title || (out ? "Anmelden" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", songs: "Alle Songs", hochladen: "Hochladen", einstellungen: "Einstellungen" }[name] ?? "iTape"));
-  if (route !== lastRoute) { if (lastRoute !== null) main.focus({ preventScroll: true }); scrollTo(0, 0); closeBig(); closeSheet(); }
+  document.title = guest?.data?.title || (out ? "Anmelden" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", songs: "Alle Songs", hochladen: "Hochladen", einstellungen: "Einstellungen", zuhoerer: "Zuhörer" }[name] ?? "iTape"));
+  if (route !== lastRoute) { drawer.close(); if (lastRoute !== null) main.focus({ preventScroll: true }); scrollTo(0, 0); closeBig(); closeSheet(); }
   lastRoute = route;
   drawPlayer();
 }
@@ -229,11 +280,24 @@ function render() {
 // ---------- Teilen ----------
 const linkOf = (t) => location.href.split("#")[0] + "#s=" + t;
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast("Link kopiert."); } catch { prompt("Link kopieren:", text); } }
+// Am Handy geht sofort das Teilen-Menü des Geräts auf. Den Link legt die App dabei selbst an.
+async function send(kind, id) {
+  if (!api.loggedIn() || !navigator.share || !matchMedia("(pointer: coarse)").matches) return shareSheet(kind, id);
+  try {
+    let t = lib.shares.find((s) => s.active && s.target === id)?.token;
+    if (!t) { t = (await call("share_create", { kind, target: id })).token; background(); }
+    await navigator.share({ title: (kind === "song" ? song(id) : pl(id)).title, url: linkOf(t) });
+  } catch (e) {
+    if (e.name === "AbortError") return;
+    if (e.name !== "NotAllowedError") return toast(e.message);
+    await reload().catch(() => {}); shareSheet(kind, id); // hat zu lange gedauert: dann eben von Hand
+  }
+}
 function shareSheet(kind, id) {
   if (!api.loggedIn()) return menu("Zum Teilen brauchst du ein Konto", [{ label: "Konto erstellen", run: () => { location.hash = "#/anmelden/neu"; } }, { label: "Anmelden", run: () => { location.hash = "#/anmelden"; } }]);
   const title = kind === "song" ? song(id)?.title : lib.playlists.find((p) => p.id === id)?.title, list = lib.shares.filter((s) => s.target === id);
   const el = openSheet(html`<div class="stack"><h2>${title} teilen</h2>
-    ${list.map((s) => html`<div class="share" data-id="${s.id}"><code class="cut">${s.active ? linkOf(s.token) : "Link ist ausgeschaltet"}</code>
+    ${list.map((s) => html`<div class="share" data-id="${s.id}">${s.active ? html`<button class="linkbox" data-do="copy" title="Link kopieren"><code class="cut">${linkOf(s.token)}</code>${icon("link")}</button>` : html`<code>Link ist ausgeschaltet</code>`}
       ${s.active ? html`<div class="row-btns">${navigator.share ? html`<button class="btn btn-main" data-do="send">${icon("share")}Senden</button>` : ""}<button class="btn ${navigator.share ? "btn-ghost" : "btn-main"}" data-do="copy">Link kopieren</button></div>` : ""}
       <label class="check"><input type="checkbox" data-do="active" ${s.active ? "checked" : ""}>Link eingeschaltet</label>
       <label class="check"><input type="checkbox" data-do="download" ${s.download ? "checked" : ""}>Download erlauben</label>
@@ -264,9 +328,17 @@ const pl = (id) => lib.playlists.find((p) => p.id === id);
 const fav = (s) => tryAct("song_update", { id: s.id, fav: !s.fav }, s.fav ? "Kein Favorit mehr." : api.loggedIn() ? "Favorit. Wird für offline gespeichert." : "Favorit.");
 
 async function leave() {
+  await push.off().catch(() => {});
   P.stop(); api.logout(); store.del("lib"); store.del("pay"); lib = EMPTY; loaded = false;
   await offline.clear(); location.hash = "#/"; await reload(); render();
 }
+
+const drawer = $("#drawer");
+drawer.addEventListener("click", (e) => { if (e.target === drawer || e.target.closest("a")) { if (e.target.closest("a")) up.into(null); drawer.close(); } });
+// Nach links wischen schließt das Menü
+let swipe = 0;
+drawer.addEventListener("touchstart", (e) => { swipe = e.touches[0].clientX; }, { passive: true });
+drawer.addEventListener("touchend", (e) => { if (swipe - e.changedTouches[0].clientX > 60) drawer.close(); });
 
 const actions = {
   async "abo-buy"(d, el) {
@@ -295,11 +367,24 @@ const actions = {
   },
   search() { location.hash = "#/songs"; render(); $("#q").focus(); },
   theme(d) { NCTheme.set(d.t); render(); },
-  nav: () => menu("iTape", [["Bibliothek", "#/"], ["Alle Songs", "#/songs"], ["Hochladen", "#/hochladen"], ["Einstellungen", "#/einstellungen"]].map(([label, h]) => ({ label, run: () => { up.into(null); location.hash = h; } }))),
+  nav() {
+    const p = lib.plan ?? {}, go = [["lib", "Bibliothek", "#/"], ["list", "Alle Songs", "#/songs"], api.loggedIn() && ["people", "Zuhörer", "#/zuhoerer"], ["up", "Hochladen", "#/hochladen"], ["set", "Einstellungen", "#/einstellungen"]].filter(Boolean);
+    drawer.innerHTML = html`<div class="sec-head"><span class="brand">iTape</span><button class="icon" data-act="nav-close" aria-label="Menü schließen">${icon("x")}</button></div>
+      <nav>${go.map(([ic, t, h]) => html`<a href="${h}" ${(location.hash || "#/") === h ? html`aria-current="page"` : ""}>${icon(ic)}${t}</a>`)}</nav>
+      <div class="lists"><h2>Playlists</h2>${lib.playlists.map((x) => html`<a href="#/playlist/${x.id}">${cover(x.songs.map(song).find(Boolean))}<span class="cut">${x.title}</span></a>`)}<button data-act="pl-new"><span class="cover">${icon("plus")}</span>Neue Playlist</button></div>
+      <a class="plan-line" href="#/einstellungen"><b class="cut">${api.loggedIn() ? api.email() : "Ohne Konto"}</b><span class="sub">${p.boss ? "Besitzer, " + count(lib.songs.length) : `${p.abo ? "Abo aktiv" : "Gratis"}, ${lib.songs.length} von ${p.limit ?? 20} Songs`}</span></a>`;
+    drawer.showModal();
+  },
+  "nav-close": () => drawer.close(),
+  async push(d, el) {
+    el.disabled = true;
+    try { if (push.state() === "an") { await push.off(); toast("Mitteilungen sind aus."); } else { await push.on(); toast("Mitteilungen sind an."); } } catch (e) { toast(e.message); }
+    el.disabled = false; render();
+  },
   add: () => menu("Hinzufügen", [{ label: "Songs hochladen", run: () => { up.into(null); location.hash = "#/hochladen"; } }, { label: "Neue Playlist", run: () => actions["pl-new"]() }]),
   "fav-filter": () => { filter.fav = !filter.fav; render(); },
   fav: (d) => fav(song(d.id)),
-  share: (d) => shareSheet(d.kind, d.id),
+  share: (d) => send(d.kind, d.id),
   "comment-del": (d) => form("Kommentar löschen?", "", "Löschen", () => act("comment_delete", { id: d.id }), true),
   logout: () => form("Abmelden?", html`<p class="muted">Offline gespeicherte Songs werden von diesem Gerät entfernt.</p>`, "Abmelden", async () => {
     await leave();
@@ -312,7 +397,7 @@ const actions = {
       !d.here && { label: "Details und Versionen", run: () => { closeBig(); location.hash = "#/song/" + s.id; } },
       { label: "Als Nächstes spielen", run: () => { P.addNext({ song: s.id }); toast("Kommt als Nächstes."); } },
       { label: s.fav ? "Aus Favoriten entfernen" : "Favorit, offline speichern", run: () => fav(s) },
-      { label: "Teilen", run: () => shareSheet("song", s.id) },
+      { label: "Link, Passwort und Download", run: () => shareSheet("song", s.id) },
       { label: "Zu Playlist hinzufügen", run: () => addTo(s) },
       p && i > 0 && { label: "Nach oben", run: () => move(i - 1) }, p && i < p.songs.length - 1 && { label: "Nach unten", run: () => move(i + 1) },
       p && { label: "Aus Playlist entfernen", run: () => move(-1) },
@@ -328,7 +413,7 @@ const actions = {
       s.versions.length > 1 && { label: "Version löschen", bad: true, run: () => form(`„${v.label}“ löschen?`, html`<p class="muted">Die Datei und ihre Kommentare werden endgültig gelöscht.</p>`, "Endgültig löschen", () => act("version_delete", { id: v.id }), true) },
     ]);
   },
-  "pl-new": () => form("Neue Playlist", field("Name", "t"), "Erstellen", async (f) => { const r = await act("playlist_save", { title: f.get("t"), songs: [] }); location.hash = "#/playlist/" + r.id; }),
+  "pl-new": () => drawer.close() || form("Neue Playlist", field("Name", "t"), "Erstellen", async (f) => { const r = await act("playlist_save", { title: f.get("t"), songs: [] }); location.hash = "#/playlist/" + r.id; }),
   "pl-add"(d) {
     const p = pl(d.id);
     menu("Songs hinzufügen", [{ label: "Neue Songs hochladen", run: () => { up.into(p); location.hash = "#/hochladen"; } }, lib.songs.length && { label: "Aus der Bibliothek wählen", run: () => actions["pl-pick"](d) }]);
@@ -342,7 +427,7 @@ const actions = {
   "pl-menu"(d) {
     const p = pl(d.id);
     menu(p.title, [
-      !d.here && { label: "Teilen", run: () => shareSheet("playlist", p.id) },
+      { label: "Link, Passwort und Download", run: () => shareSheet("playlist", p.id) },
       { label: "Umbenennen", run: () => form("Playlist umbenennen", field("Name", "t", p.title), "Speichern", (f) => act("playlist_save", { ...p, title: f.get("t") })) },
       { label: "Playlist löschen", bad: true, run: () => form(`„${p.title}“ löschen?`, html`<p class="muted">Die Songs bleiben in deiner Bibliothek.</p>`, "Löschen", async () => { await act("playlist_delete", { id: p.id }); location.hash = "#/"; }, true) },
     ]);
@@ -417,7 +502,7 @@ function splash() {
 }
 
 // ---------- Start ----------
-P.setup({ lookup: song, refresh: reload, notify: drawPlayer, tick });
+P.setup({ lookup: song, refresh: reload, notify: drawPlayer, tick, listened });
 up.onDone(async (all, ids, target) => {
   await reload();
   const p = target && pl(target);
@@ -427,5 +512,6 @@ up.onDone(async (all, ids, target) => {
 await offline.init().catch(() => {});
 render();
 if (!guest) background();
+if (api.loggedIn()) push.renew();
 splash();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
