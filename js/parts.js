@@ -1,16 +1,14 @@
 // Bausteine, die auf mehreren Seiten vorkommen: Cover, Wellenform, Kommentare, Mini-Player und großer Player.
 import { full } from "./api.js";
+import * as art from "./art.js";
 import * as P from "./player.js";
 import { $, $$, html, icon, time, store } from "./util.js";
 
 const bars = (peaks, w = 2, gap = 1) => peaks.map((p, i) => `M${i * (w + gap)} ${50 - p / 2}h${w}v${p}h-${w}z`).join("");
 
-// Ohne Bild zeigt das Cover ein Stück der eigenen Wellenform.
-export function cover(song, big = false) {
-  if (song?.coverUrl) return html`<span class="cover"><img src="${full(song.coverUrl)}" alt="" ${big ? "" : "loading=lazy"}></span>`;
-  const p = song?.versions[0]?.peaks ?? [], few = [0.2, 0.35, 0.5, 0.65, 0.8].map((x) => Math.max(16, p[Math.floor(p.length * x)] ?? 40));
-  return html`<span class="cover"><svg viewBox="0 0 26 100" preserveAspectRatio="none" aria-hidden="true"><path d="${bars(few, 3.6, 2)}"/></svg></span>`;
-}
+// Ohne Bild bekommt jeder Song seinen eigenen Farbverlauf.
+export const picture = (song) => song?.coverUrl ? full(song.coverUrl) : art.url(art.of(song?.id));
+export const cover = (song, big = false) => html`<span class="cover"><img src="${picture(song)}" alt="" ${big ? "" : "loading=lazy"}></span>`;
 
 export function wave(song, v, marks = true) {
   const p = v.peaks.length ? v.peaks : Array(140).fill(12), d = bars(p), box = `0 0 ${p.length * 3 - 1} 100`;

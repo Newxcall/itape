@@ -1,5 +1,6 @@
 // Abspielen: Warteschlange, Sperrbildschirm-Steuerung, Offline-Dateien. Kennt keine Oberfläche.
 import { full } from "./api.js";
+import * as art from "./art.js";
 import * as offline from "./offline.js";
 import { toast, store } from "./util.js";
 
@@ -94,7 +95,7 @@ audio.volume = store.get("volume", 1);
 const ms = navigator.mediaSession;
 function session({ song, version }) {
   if (!ms) return;
-  const art = song.coverUrl ? [{ src: full(song.coverUrl), sizes: "640x640", type: "image/jpeg" }] : [{ src: new URL("icon-512.png", document.baseURI).href, sizes: "512x512", type: "image/png" }];
+  const art = song.coverUrl ? [{ src: full(song.coverUrl), sizes: "640x640", type: "image/jpeg" }] : [{ src: art.url(art.of(song.id)), sizes: "640x640", type: "image/jpeg" }];
   ms.metadata = new MediaMetadata({ title: song.title, artist: song.artist || "iTape", album: song.versions.length > 1 ? version.label : "", artwork: art });
 }
 function posState() {

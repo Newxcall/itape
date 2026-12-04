@@ -83,7 +83,7 @@ export async function upload(kind, blob, ext, onProgress = () => {}, extra = {})
     const x = new XMLHttpRequest();
     x.open("PUT", URL_ + url);
     x.setRequestHeader("apikey", KEY);
-    x.setRequestHeader("Content-Type", { mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", flac: "audio/flac", jpg: "image/jpeg" }[ext]);
+    x.setRequestHeader("Content-Type", { mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", flac: "audio/flac", ogg: "audio/ogg", aac: "audio/aac", jpg: "image/jpeg" }[ext]);
     x.setRequestHeader("Cache-Control", "max-age=31536000");
     x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     x.onload = () => x.status < 300 ? ok() : no(new Error("Hochladen fehlgeschlagen (" + x.status + ")."));

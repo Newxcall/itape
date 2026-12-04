@@ -5,6 +5,7 @@ import * as offline from "./offline.js";
 import * as up from "./upload.js";
 import * as local from "./local.js";
 import * as push from "./push.js";
+import * as art from "./art.js";
 import { cover, wave, comments, drawPlayer, openBig, closeBig, setTab, setGuest, tick } from "./parts.js";
 import { $, $$, html, icon, time, mb, store, toast, menu, form, field, openSheet, closeSheet } from "./util.js";
 
@@ -66,6 +67,8 @@ function visible() {
   const l = lib.songs.filter((s) => (!filter.fav || s.fav) && (!q || (s.title + " " + s.artist).toLowerCase().includes(q)));
   return by ? l.sort(by) : l;
 }
+// Format eines Songs, bei verlustbehafteten mit Bitrate
+const kind = (v) => v.ext.toUpperCase() + (/flac|wav/.test(v.ext) || !v.duration ? "" : ` ${Math.round(v.size / 1000 / v.duration) * 8} kbit/s`);
 // ---------- Zuhörer ----------
 const heard = () => (lib.plays ?? []).filter((p) => song(p.song));
 const plays = (id) => heard().filter((p) => p.song === id).reduce((a, p) => a + p.n, 0);
@@ -137,7 +140,7 @@ const pages = {
         ? html`<ul class="rows">${heard().filter((p) => p.song === id).map((p) => html`<li class="who"><span style="min-width:0"><b class="cut">${p.name || "Ohne Namen"}</b><span class="sub">zuletzt ${ago(p.last)}</span></span><span class="num">${times(p.n)}</span></li>`)}</ul>`
         : html`<p class="muted">Noch niemand. Sende den Song, dann siehst du hier, wer ihn gehört hat.</p>`}</section>`}
       ${guest ? "" : html`<section class="sec"><h2>Versionen</h2><label class="wide"><input class="sr" type="file" id="newver" data-id="${id}" accept="${up.ACCEPT}">${icon("plus")}Neue Version</label>
-        <ul class="rows">${s.versions.map((x, i) => html`<li class="row"><button class="open nr" data-act="play-v" data-id="${id}" data-v="${x.id}"><span class="no num">${s.versions.length - i}</span><span style="min-width:0"><b class="cut">${x.label}</b><span class="sub num">${day(x.created)} · ${time(x.duration)} · ${mb(x.size)}</span></span>
+        <ul class="rows">${s.versions.map((x, i) => html`<li class="row"><button class="open nr" data-act="play-v" data-id="${id}" data-v="${x.id}"><span class="no num">${s.versions.length - i}</span><span style="min-width:0"><b class="cut">${x.label}</b><span class="sub num">${day(x.created)} · ${time(x.duration)} · ${kind(x)} · ${mb(x.size)}</span></span>
           <span class="end">${x.id === s.current ? "Aktuell" : ""}</span></button><button class="icon" data-act="v-menu" data-id="${id}" data-v="${x.id}" aria-label="Mehr zu ${x.label}">${icon("more")}</button></li>`)}</ul>
         <p class="small muted" style="margin-top:10px">Teilen-Links spielen immer die aktuelle Version.</p></section>`}`);
   },
@@ -149,8 +152,9 @@ const pages = {
     const GB = 1073741824, ios = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone, p = lib.plan ?? {}, on = api.loggedIn();
     const n = lib.songs.length, sec = (title, body) => html`<section class="sec"><h2>${title}</h2>${body}</section>`;
     return html`<div class="page"><div class="head"><h1>Einstellungen</h1></div>
-      <section><h2>Songs</h2><p class="muted" style="margin:8px 0 12px">${p.boss ? `${mb(lib.used)} von 1024 MB belegt, ${count(n)}.` : `${n} von ${p.limit ?? 20} Songs.`}</p><div class="prog" style="--p:${Math.min(100, p.boss ? (lib.used / GB) * 100 : (n / (p.limit ?? 20)) * 100)}%"><i></i></div></section>
+      <section><h2>Songs</h2><p class="muted" style="margin:8px 0 12px">${p.boss ? `${mb(lib.used)} von ${p.sale ? "100 GB" : "1024 MB"} belegt, ${count(n)}.` : `${n} von ${p.limit ?? 20} Songs.`}</p><div class="prog" style="--p:${Math.min(100, p.boss ? (lib.used / GB) * (p.sale ? 1 : 100) : (n / (p.limit ?? 20)) * 100)}%"><i></i></div></section>
       ${sec("Abo", html`${plans(p)}${aboHtml(p, on)}`)}
+      ${sec("Klang", up.qualityField())}
       ${on ? sec("Mitteilungen", pushHtml()) : ""}
       ${ios ? sec("Als App installieren", html`<p class="muted" style="margin-top:8px">In Safari unten auf Teilen tippen, dann auf „Zum Home-Bildschirm“.${on ? "" : " Das schützt auch deine Songs: Safari löscht sie sonst, wenn du die Seite länger nicht öffnest."}</p>`) : ""}
       ${on ? sec("Offline", html`<p class="muted" style="margin-top:8px">${offline.saved.size ? count(offline.saved.size) + " auf diesem Gerät gespeichert." : "Noch nichts gespeichert."} Favoriten lädt die App von selbst herunter.</p>`) : ""}
@@ -170,7 +174,8 @@ function pushHtml() {
 }
 function aboHtml(p, on) {
   const p1 = (t) => html`<p class="muted" style="margin:8px 0 14px">${t}</p>`;
-  if (p.boss) return p1(`Du bist der Besitzer und brauchst kein Abo. Deine Songs haben keine Grenze. Andere können das Abo ${p.sale ? "kaufen." : "noch nicht kaufen, der Verkauf ist aus."}`);
+  if (p.boss) return html`${p1(`Du bist der Besitzer und brauchst kein Abo. Deine Songs haben keine Grenze. ${p.sale ? "Der Verkauf läuft, andere können das Abo kaufen." : "Der Verkauf ist aus, andere können das Abo noch nicht kaufen."}`)}
+    <button class="btn ${p.sale ? "btn-ghost" : "btn-main"}" data-act="sale" data-on="${p.sale ? "" : 1}">${p.sale ? "Verkauf beenden" : "Verkauf starten"}</button>`;
   if (p.gift) return p1("Für dich ist das Abo kostenlos freigeschaltet.");
   if (p.abo) return html`${p1(`100 Songs sind freigeschaltet.${p.until ? (p.cancelled ? " Dein Abo endet am " : " Nächste Zahlung am ") + new Date(p.until * 1000).toLocaleDateString("de-DE") + "." : ""}`)}<button class="btn btn-ghost" data-act="abo-portal">Abo verwalten oder kündigen</button>`;
   const offer = p1("Das Abo ist nicht aktiv. Du kannst es jederzeit zum Ende des bezahlten Monats kündigen.");
@@ -346,6 +351,10 @@ const actions = {
     try { const o = await api.checkout(); await call("plan_order", { id: o.id }); store.set("pay", Date.now()); location.href = o.url; } catch (e) { toast(e.message); }
     el.disabled = false;
   },
+  sale: (d) => d.on
+    ? form("Verkauf starten?", html`<p class="muted">Ab dann kann jeder das Abo für 3,99 € im Monat kaufen. Dafür muss dein Supabase auf Pro stehen, der Gratis-Speicher reicht nicht für 100 Songs je Kunde.</p>
+      <label class="check"><input type="checkbox" required>Ich habe Supabase Pro</label>`, "Verkauf starten", async () => { await act("sale_set", { on: true }); toast("Der Verkauf läuft."); })
+    : form("Verkauf beenden?", html`<p class="muted">Niemand kann mehr ein neues Abo kaufen. Laufende Abos bleiben.</p>`, "Verkauf beenden", () => act("sale_set", { on: false }), true),
   "abo-key": () => form("Schlüssel einlösen", field("Schlüssel", "k", "", html`placeholder="IT-…" required`), "Freischalten", async (f) => { await act("plan_key", { key: f.get("k") }); toast("100 Songs sind freigeschaltet."); }),
   "abo-portal": () => call("plan_portal").then((d) => { location.href = d.url; }, (e) => toast(e.message)),
   "account-del": () => form("Konto löschen?", html`<p class="muted">Alle deine Songs, Playlists und Teilen-Links werden endgültig gelöscht.</p>`, "Endgültig löschen", async () => { await call("account_delete"); await leave(); toast("Dein Konto ist gelöscht."); }, true),
@@ -438,8 +447,8 @@ function addTo(s) {
     { label: "Neue Playlist", run: () => form("Neue Playlist", field("Name", "t"), "Erstellen", (f) => act("playlist_save", { title: f.get("t"), songs: [s.id] })) }]);
 }
 const edit = (s) => form("Angaben bearbeiten", html`${field("Titel", "title", s.title)}${field("Künstler", "artist", s.artist)}<label class="field"><span>Notizen (siehst nur du)</span><textarea name="notes">${s.notes}</textarea></label>
-  <label class="field"><span>Neues Cover</span><input name="cover" type="file" accept="image/*"></label>`, "Speichern", async (f) => {
-  const file = f.get("cover"), cover = file?.size ? await api.upload("cover", await up.coverJpg(file), "jpg") : undefined;
+  <label class="field"><span>Neues Bild</span><input name="cover" type="file" accept="image/*"></label><div class="field"><span>Oder ein Farbverlauf</span>${up.swatches()}</div>`, "Speichern", async (f) => {
+  const file = f.get("cover"), pic = file?.size ? await up.coverJpg(file) : f.get("art") !== null ? art.blob(+f.get("art")) : null, cover = pic ? await api.upload("cover", pic, "jpg") : undefined;
   await act("song_update", { id: s.id, title: f.get("title"), artist: f.get("artist"), notes: f.get("notes"), cover });
 });
 
@@ -465,6 +474,7 @@ main.addEventListener("input", (e) => {
   if (e.target.id === "sort") { filter.sort = e.target.value; store.set("sort", filter.sort); $("#list").innerHTML = listHtml(); drawPlayer(); }
 });
 main.addEventListener("change", (e) => {
+  if (e.target.id === "quality") return up.setQuality(e.target.value);
   if (e.target.id !== "newver" || !e.target.files[0]) return;
   const file = e.target.files[0], s = song(e.target.dataset.id), ready = up.prepare(file); ready.catch(() => {});
   e.target.value = "";
