@@ -61,6 +61,42 @@ async function rateOf(file, sec) {
   return ((file.size - tag) * 8) / 1000 / (sec || 1);
 }
 
+// ---------- Tonart, Tempo, Lautheit ----------
+// Lautheit ungefähr wie LUFS: Blöcke von 400 ms, leise Stellen zählen nicht mit.
+function loudness(buf) {
+  const n = Math.floor(buf.sampleRate * 0.4), chs = Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, i) => buf.getChannelData(i)), blocks = [];
+  for (let at = 0; at + n <= chs[0].length; at += n) {
+    let s = 0;
+    for (const c of chs) for (let i = at; i < at + n; i += 2) s += c[i] * c[i];
+    blocks.push(s / (chs.length * Math.ceil(n / 2)));
+  }
+  const loud = blocks.filter((p) => p > 1e-7), mean = (l) => l.reduce((a, p) => a + p, 0) / (l.length || 1);
+  if (!loud.length) return null;
+  const gated = loud.filter((p) => p > mean(loud) * 0.1);
+  return Math.round(10 * Math.log10(mean(gated)) * 10) / 10;
+}
+// Einkanalig mit etwa 11 kHz reicht für Tonart und Tempo
+function mono(buf) {
+  const f = Math.max(1, Math.round(buf.sampleRate / 11025)), chs = Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, i) => buf.getChannelData(i)), n = Math.floor(chs[0].length / f), x = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let s = 0; for (const c of chs) for (let k = 0; k < f; k++) s += c[i * f + k]; x[i] = s / (f * chs.length); }
+  return { x, rate: buf.sampleRate / f };
+}
+export async function measure(buf) {
+  const loud = loudness(buf), { x, rate } = mono(buf);
+  const r = await new Promise((ok) => {
+    const w = new Worker(new URL("sound-worker.js", import.meta.url), { type: "module" }), end = (v) => { w.terminate(); ok(v); };
+    w.onerror = () => end({}); w.onmessage = (e) => end(e.data);
+    setTimeout(() => end({}), 60000);
+    w.postMessage({ x, rate }, [x.buffer]);
+  });
+  return { tone: r.tone ?? "", bpm: r.bpm ?? 0, loud };
+}
+// Für alte Songs: Datei holen und messen
+export async function measureFile(blob) {
+  const buf = await new OfflineAudioContext(2, 1, 44100).decodeAudioData(await blob.arrayBuffer());
+  return measure(buf);
+}
+
 let chain = Promise.resolve(); // nacheinander, sonst wird bei vielen großen WAVs der Arbeitsspeicher knapp
 export const prepare = (file, onProgress = () => {}, stale = () => false) => (chain = chain.catch(() => {}).then(() => stale() ? null : prepareNow(file, quality(), onProgress)));
 async function prepareNow(file, q, onProgress) {
@@ -73,7 +109,7 @@ async function prepareNow(file, q, onProgress) {
     if (ext === "m4a" && file.size <= MAX) return { blob: file, ext, duration: 0, peaks: [], note: "Apple Lossless, spielt nur auf Apple-Geräten" };
     throw new Error("Diese Datei kann der Browser nicht lesen.");
   }
-  const info = { duration: buf.duration, peaks: peaksOf(buf) };
+  const info = { duration: buf.duration, peaks: peaksOf(buf), ...await measure(buf).catch(() => ({})) };
   if (full && (raw || ["mp3", "m4a", "flac", "wav", "ogg", "oga", "opus", "aac"].includes(ext))) {
     const blob = raw ? await pack(file, "flac", onProgress) : file;
     if (blob.size > MAX) throw new Error(`Ohne Verlust hat der Song ${mb(blob.size)}, möglich sind 50 MB. Nimm eine MP3-Qualität oder exportiere ihn in 16 Bit.`);
@@ -85,6 +121,20 @@ async function prepareNow(file, q, onProgress) {
   const blob = await toMp3(buf, kbps, onProgress);
   if (blob.size > MAX) throw new Error("Der Song ist zu lang für diese Qualität. Nimm eine kleinere.");
   return { blob, ext: "mp3", ...info, note: full ? "dieses Format geht nur so" : "" };
+}
+
+// Ausschnitt: von „from“ Sekunden an „len“ Sekunden, als MP3 mit 192 kbit/s, dazu die Wellenform
+export async function cutClip(blob, from, len, onProgress = () => {}) {
+  const src = await new OfflineAudioContext(2, 1, 44100).decodeAudioData(await blob.arrayBuffer());
+  const a = Math.max(0, Math.floor(from * src.sampleRate)), b = Math.min(src.length, a + Math.floor(len * src.sampleRate));
+  if (b - a < src.sampleRate) throw new Error("Der Ausschnitt ist zu kurz.");
+  const out = new AudioBuffer({ length: b - a, numberOfChannels: Math.min(2, src.numberOfChannels), sampleRate: src.sampleRate }), fade = Math.min(src.sampleRate * 0.4, (b - a) / 4);
+  for (let c = 0; c < out.numberOfChannels; c++) {
+    const d = src.getChannelData(c).slice(a, b);
+    for (let i = 0; i < fade; i++) { const g = i / fade; d[i] *= g; d[d.length - 1 - i] *= g; } // weich ein- und ausblenden
+    out.copyToChannel(d, c);
+  }
+  return { blob: await toMp3(out, 192, onProgress), peaks: peaksOf(out), len: out.duration };
 }
 
 export async function coverJpg(file) {
@@ -189,7 +239,7 @@ async function send() {
       update(it, "Wird hochgeladen", 0);
       const cover = await upload("cover", it.cover ?? await art.blob(it.art), "jpg");
       const path = await upload("audio", r.blob, r.ext, (p) => update(it, "Wird hochgeladen, " + Math.round(p * 100) + " %", p));
-      const made = await call("song_create", { title: it.title, artist: it.artist, notes: it.notes, cover, path, size: r.blob.size, duration: r.duration, peaks: r.peaks });
+      const made = await call("song_create", { title: it.title, artist: it.artist, notes: it.notes, cover, path, size: r.blob.size, duration: r.duration, peaks: r.peaks, tone: r.tone, bpm: r.bpm, loud: r.loud });
       ids.push(made.id); items = items.filter((x) => x !== it); ok++;
     } catch (e) { it.status = e.message; it.p = 0; }
     it.sending = false; draw();

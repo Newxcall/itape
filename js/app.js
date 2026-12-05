@@ -7,7 +7,7 @@ import * as local from "./local.js";
 import * as push from "./push.js";
 import * as art from "./art.js";
 import * as update from "./update.js";
-import { cover, picture, wave, comments, drawPlayer, openBig, closeBig, setTab, tick } from "./parts.js";
+import { cover, picture, wave, comments, drawPlayer, openBig, closeBig, setTab, tick, sound } from "./parts.js";
 import { $, $$, html, icon, time, mb, store, toast, menu, form, field, openSheet, closeSheet } from "./util.js";
 
 const { call } = api, main = $("#main");
@@ -325,19 +325,21 @@ const pages = {
     const s = song(id);
     if (!s) return missing();
     const now = P.now(), v = (now?.song.id === id && now.version) || currentOf(s);
-    return split(s, s.title, [s.artist, s.versions.length > 1 || v.label !== "Version 1" ? v.label : "", guest ? "" : day(s.created)].filter(Boolean).join(" · "),
-      html`${guest && s.slug && !mine(s.link.token) ? html`<button class="icon ${isLiked(id) ? "on" : ""}" data-act="like" data-id="${id}" aria-pressed="${isLiked(id)}" aria-label="Gefällt mir" title="Gefällt mir">${icon("heart")}</button>` : ""}${guest && !mine() && (inApp || api.loggedIn()) ? html`<button class="icon" data-act="to-list" data-id="${id}" aria-label="Zu Playlist hinzufügen" title="Zu Playlist hinzufügen">${icon("plus")}</button>` : ""}${guest ? guest.data.download && v.url && !s.token ? html`<a class="icon" aria-label="Herunterladen" title="Herunterladen" href="${api.full(v.url)}&download=${encodeURIComponent(s.title + "." + v.ext)}">${icon("down")}</a>` : ""
+    return split(s, s.title, [s.artist, s.clip ? "Ausschnitt" : "", s.versions.length > 1 || v.label !== "Version 1" ? v.label : "", guest ? "" : day(s.created), sound(v)].filter(Boolean).join(" · "),
+      html`${guest && s.slug && !mine(s.link.token) ? html`<button class="icon ${isLiked(id) ? "on" : ""}" data-act="like" data-id="${id}" aria-pressed="${isLiked(id)}" aria-label="Gefällt mir" title="Gefällt mir">${icon("heart")}</button>` : ""}${guest && !mine() && !s.clip && (inApp || api.loggedIn()) ? html`<button class="icon" data-act="to-list" data-id="${id}" aria-label="Zu Playlist hinzufügen" title="Zu Playlist hinzufügen">${icon("plus")}</button>` : ""}${guest ? guest.data.download && v.url && !s.token ? html`<a class="icon" aria-label="Herunterladen" title="Herunterladen" href="${api.full(v.url)}&download=${encodeURIComponent(s.title + "." + v.ext)}">${icon("down")}</a>` : ""
         : html`<button class="icon ${s.fav ? "on" : ""}" data-act="fav" data-id="${id}" aria-pressed="${s.fav}" aria-label="Favorit, offline speichern">${icon("heart")}</button>`}${playBtn(id, "one")}`,
       html`${guest?.data.by ? html`<p class="sub" style="margin-top:10px">Von <a href="#/profil/${guest.data.by.slug}">${guest.data.by.name}</a></p>` : ""}<div style="margin-top:22px">${wave(s, v)}<div class="times num"><span>${time(v.duration)}</span></div></div>
+      ${s.lyrics ? html`<section class="sec"><h2>Songtext</h2><p class="lyrics">${s.lyrics}</p></section>` : ""}
       ${s.notes ? html`<section class="sec"><h2>Notizen</h2><p class="notes">${s.notes}</p></section>` : ""}
       <section class="sec"><h2>Kommentare</h2>${comments(s, v, !guest)}</section>
       ${guest || !api.loggedIn() ? "" : html`<section class="sec"><div class="sec-head"><h2>Zuhörer</h2>${plays(id) ? html`<span class="sub num">${times(plays(id))} gehört</span>` : ""}</div>${plays(id)
         ? html`<ul class="rows">${heard().filter((p) => p.song === id).map((p) => html`<li class="who"><span style="min-width:0"><b class="cut">${p.name || "Ohne Namen"}</b><span class="sub">zuletzt ${ago(p.last)}</span></span><span class="num">${times(p.n)}</span></li>`)}</ul>`
         : html`<p class="muted">Noch niemand. Sende den Song, dann siehst du hier, wer ihn gehört hat.</p>`}</section>`}
       ${guest ? "" : html`<section class="sec"><h2>Versionen</h2><label class="wide"><input class="sr" type="file" id="newver" data-id="${id}" accept="${up.ACCEPT}">${icon("plus")}Neue Version</label>
-        <ul class="rows">${s.versions.map((x, i) => html`<li class="row"><button class="open nr" data-act="play-v" data-id="${id}" data-v="${x.id}"><span class="no num">${s.versions.length - i}</span><span style="min-width:0"><b class="cut">${x.label}</b><span class="sub num">${day(x.created)} · ${time(x.duration)} · ${kind(x)} · ${mb(x.size)}</span></span>
+        ${s.versions.length > 1 ? html`<button class="wide" data-act="compare" data-id="${id}">${icon("play")}Versionen vergleichen</button>` : ""}
+        <ul class="rows">${s.versions.map((x, i) => html`<li class="row"><button class="open nr" data-act="play-v" data-id="${id}" data-v="${x.id}"><span class="no num">${s.versions.length - i}</span><span style="min-width:0"><b class="cut">${x.label}</b><span class="sub num">${[day(x.created), time(x.duration), kind(x), mb(x.size), sound(x)].filter(Boolean).join(" · ")}</span></span>
           <span class="end">${x.id === s.current ? "Aktuell" : ""}</span></button><button class="icon" data-act="v-menu" data-id="${id}" data-v="${x.id}" aria-label="Mehr zu ${x.label}">${icon("more")}</button></li>`)}</ul>
-        <p class="small muted" style="margin-top:10px">Teilen-Links spielen immer die aktuelle Version.</p></section>`}`);
+        <p class="small muted" style="margin-top:10px">Teilen-Links spielen immer die aktuelle Version.${s.versions.length > 1 ? " Beim Vergleichen springst du im Player zwischen den Versionen, an derselben Stelle." : ""}</p></section>`}`);
   },
 
   hochladen: () => html`<div class="page">${up.view(usage())}</div>`,
@@ -351,6 +353,7 @@ const pages = {
       ${sec("Abo", html`${plans(p)}${aboHtml(p, on)}`)}
       ${lib.reports?.length ? sec("Meldungen", html`<ul class="rows">${lib.reports.map((r) => html`<li class="who"><span style="min-width:0"><b class="cut">${r.title ? `„${r.title}“ von ${r.name}` : "Profil " + r.name}${r.blocked ? ", gesperrt" : ""}</b><span class="sub">${r.body}${r.mail ? ` (${r.mail})` : ""}</span></span><button class="icon" data-act="report-menu" data-id="${r.id}" aria-label="Meldung bearbeiten">${icon("more")}</button></li>`)}</ul>`) : ""}
       ${sec("Klang", up.qualityField())}
+      ${sec("Wiedergabe", playHtml())}
       ${on ? sec("Mitteilungen", pushHtml()) : ""}
       ${ios ? sec("Als App installieren", html`<p class="muted" style="margin-top:8px">In Safari unten auf Teilen tippen, dann auf „Zum Home-Bildschirm“.${on ? "" : " Das schützt auch deine Songs: Safari löscht sie sonst, wenn du die Seite länger nicht öffnest."}</p>`) : ""}
       ${on ? sec("Offline", html`<p class="muted" style="margin-top:8px">${offline.saved.size ? count(offline.saved.size) + " auf diesem Gerät gespeichert." : "Noch nichts gespeichert."} Favoriten lädt die App von selbst herunter.</p>`) : ""}
@@ -367,7 +370,17 @@ const plans = (p) => html`<div class="plans">${[[!p.abo && !p.boss, "Gratis", "0
 function pushHtml() {
   const st = push.state(), text = { an: "An. Du bekommst eine Mitteilung, wenn jemand deinen Song über einen Link hört.", aus: "Du kannst eine Mitteilung bekommen, wenn jemand deinen Song über einen Link hört.", gesperrt: "Mitteilungen sind für iTape gesperrt. Erlaube sie in den Einstellungen deines Geräts oder Browsers.",
     app: "Auf dem iPhone gehen Mitteilungen nur in der installierten App. In Safari auf Teilen tippen, dann auf „Zum Home-Bildschirm“.", nein: "Dieser Browser kann keine Mitteilungen empfangen." }[st];
-  return html`<p class="muted" style="margin:8px 0 14px">${text}</p>${st === "an" || st === "aus" ? html`<button class="btn btn-ghost" data-act="push">${st === "an" ? "Ausschalten" : "Einschalten"}</button>` : ""}`;
+  return html`<p class="muted" style="margin:8px 0 14px">${text}</p>${st === "an" || st === "aus" ? html`<button class="btn btn-ghost" data-act="push">${st === "an" ? "Ausschalten" : "Einschalten"}</button>` : ""}
+    ${st === "an" ? html`<label class="check" style="margin-top:14px"><input type="checkbox" id="weekly" ${lib.weekly !== false ? "checked" : ""}>Wochenrückblick am Montag: wie oft deine Songs gehört wurden</label>` : ""}`;
+}
+// Gleiche Lautstärke, Übergänge, alte Songs nachmessen
+const unmeasured = () => { const skip = store.get("nomeasure", []); return lib.songs.flatMap((s) => s.versions.filter((v) => (v.loud === null || v.loud === undefined) && v.url && v.duration && !skip.includes(v.id))); };
+function playHtml() {
+  const n = unmeasured().length, dis = P.canMix ? "" : "disabled";
+  return html`<label class="check" style="margin-top:10px"><input type="checkbox" id="norm" ${P.settings.norm ? "checked" : ""} ${dis}>Lautstärke angleichen</label>
+    <label class="field" style="margin-top:12px"><span>Übergang zwischen Songs</span><select id="fade" ${dis}>${[[0, "Aus"], [3, "3 Sekunden"], [6, "6 Sekunden"], [10, "10 Sekunden"]].map(([k, t]) => html`<option value="${k}" ${k === P.settings.fade ? "selected" : ""}>${t}</option>`)}</select></label>
+    <p class="small muted">${P.canMix ? "Laute Songs werden leiser, damit alle ungefähr gleich laut klingen. Beim Übergang blendet ein Song weich in den nächsten über." : "Auf iPhone und iPad erlaubt Apple Websites nicht, die Lautstärke zu ändern. Angleichen und Übergänge gehen deshalb nur am PC, Mac und auf Android."}</p>
+    ${n ? html`<p style="margin-top:12px"><button class="btn btn-ghost" data-act="measure">${n === 1 ? "1 älteren Song messen" : n + " ältere Songs messen"}</button></p><p class="small muted">Misst Lautstärke, Tonart und Tempo von Songs, die vor diesem Update hochgeladen wurden. Dafür lädt die App sie einmal herunter.</p>` : ""}`;
 }
 function aboHtml(p, on) {
   const p1 = (t) => html`<p class="muted" style="margin:8px 0 14px">${t}</p>`;
@@ -417,20 +430,28 @@ async function takeAlong() {
 function guestView(sub) {
   if (guest.data) return guest.data.songs.length === 1 ? pages.song(guest.data.songs[0].id) : sub ? pages.song(sub)
     : split(songs()[0], guest.data.title, count(songs().length), songs().length ? html`${shuffleBtn("all")}${playBtn(songs()[0].id, "all")}` : "", html`<ul class="rows" style="margin-top:14px">${songs().map((s, i) => row(s, "all", "", i + 1))}</ul>`);
+  if (guest.starts) return html`<div class="login"><div><h1>${guest.soon || "Bald zu hören"}</h1><p class="muted" style="margin-top:8px">Hörbar ab ${when(guest.starts)}</p></div><p class="count num" id="count">${left(guest.starts)}</p></div>`;
   if (guest.need) return html`<div class="login"><h1>Passwort eingeben</h1><form id="unlock"><input name="pass" type="password" aria-label="Passwort" required autocomplete="off"><p class="err" role="alert">${guest.error}</p><button class="btn btn-main">Öffnen</button></form></div>`;
   return guest.error ? html`<div class="login"><h1>Das geht gerade nicht</h1><p class="muted">${guest.error}</p></div>` : html`<p class="muted">Wird geladen</p>`;
 }
 async function openGuest(password) {
   guest.password = password; guest.error = "";
   const g = guest;
-  try { g.data = await openLink(g); if (g !== guest) return; guest.need = false; loadedAt = Date.now(); if (password) sessionStorage.setItem("tapes.pw." + guest.token, password); }
-  catch (e) { if (g !== guest) return; guest.need = !!e.needPassword; if (guest.need && e.status === 401) setPass(g.token); guest.error = guest.need && !password ? "" : e.message; }
+  try { g.data = await openLink(g); if (g !== guest) return; guest.need = false; guest.starts = null; loadedAt = Date.now(); if (password) sessionStorage.setItem("tapes.pw." + guest.token, password); }
+  catch (e) { if (g !== guest) return; guest.starts = e.starts ?? null; guest.soon = e.title; guest.need = !!e.needPassword; if (guest.need && e.status === 401) setPass(g.token); guest.error = guest.need && !password ? "" : e.message; }
   render();
   if (!guest?.data) return;
   if (guest.data.public) return; // aus Discover: gespeichert wird nur auf Wunsch
   if (inApp && !mine()) keep().catch(() => {});
   askName();
 }
+// Countdown bis zur Freigabe, danach öffnet sich der Link von selbst
+const left = (ms) => { const s = Math.max(0, Math.floor((ms - Date.now()) / 1000)), d = Math.floor(s / 86400), two = (n) => String(n).padStart(2, "0"); return (d ? d + (d === 1 ? " Tag " : " Tage ") : "") + `${two(Math.floor(s / 3600) % 24)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`; };
+setInterval(() => {
+  const c = $("#count");
+  if (!guest?.starts || !c) return;
+  if (guest.starts <= Date.now()) { guest.starts = null; openGuest(guest.password); } else c.textContent = left(guest.starts);
+}, 1000);
 // Eigene Links zählen nicht mit
 const mine = (token = guest.token) => lib.shares.some((s) => s.token === token);
 function askName() {
@@ -504,7 +525,7 @@ async function copy(text) { try { await navigator.clipboard.writeText(text); toa
 async function send(kind, id) {
   if (!api.loggedIn() || kind === "playlist" && foreign(id) || !navigator.share || !matchMedia("(pointer: coarse)").matches) return shareSheet(kind, id);
   try {
-    let t = lib.shares.find((s) => s.active && s.target === id && !s.public)?.token;
+    let t = lib.shares.find((s) => s.active && s.target === id && !s.public && !s.clipped && !(s.starts > Date.now()))?.token;
     if (!t) { t = (await call("share_create", { kind, target: id })).token; background(); }
     const title = (kind === "song" ? song(id) : pl(id)).title;
     await navigator.share({ title, text: say(kind, title), url: linkOf(t) });
@@ -524,9 +545,9 @@ function shareSheet(kind, id) {
       ${s.active ? html`<div class="row-btns">${navigator.share ? html`<button class="btn btn-main" data-do="send">${icon("share")}Senden</button>` : ""}<button class="btn ${navigator.share ? "btn-ghost" : "btn-main"}" data-do="copy">Link kopieren</button></div>` : ""}
       <label class="check"><input type="checkbox" data-do="active" ${s.active ? "checked" : ""}>Link eingeschaltet</label>
       <label class="check"><input type="checkbox" data-do="download" ${s.download ? "checked" : ""}>Download erlauben</label>
-      <div class="row-btns"><button class="btn btn-ghost" data-do="pass">${s.locked ? "Passwort ändern" : "Passwort festlegen"}</button><button class="btn btn-danger" data-do="del">Löschen</button></div>
-      <p class="small muted">${s.opens}-mal geöffnet${s.locked ? ", mit Passwort geschützt" : ""}</p></div>`)}
-    <div class="share"><button class="btn ${list.length ? "btn-ghost" : "btn-main"}" data-do="new">${list.length ? "Weiteren Link erstellen" : "Link erstellen"}</button>
+      <div class="row-btns"><button class="btn btn-ghost" data-do="pass">${s.locked ? "Passwort ändern" : "Passwort festlegen"}</button><button class="btn btn-ghost" data-do="when">${s.starts > Date.now() ? "Termin ändern" : "Erst ab Termin"}</button><button class="btn btn-danger" data-do="del">Löschen</button></div>
+      <p class="small muted">${[s.clipped ? `Ausschnitt ${time(s.clip_from)} bis ${time(s.clip_from + s.clip_len)}` : "", `${s.opens}-mal geöffnet`, s.locked ? "mit Passwort geschützt" : "", s.starts > Date.now() ? "hörbar ab " + when(s.starts) : ""].filter(Boolean).join(", ")}</p></div>`)}
+    <div class="share"><div class="row-btns"><button class="btn ${list.length ? "btn-ghost" : "btn-main"}" data-do="new">${list.length ? "Weiteren Link erstellen" : "Link erstellen"}</button>${kind === "song" ? html`<button class="btn btn-ghost" data-do="clip">Ausschnitt teilen</button>` : ""}</div>
       <p class="small muted">Wer den Link hat, kann ohne Konto zuhören und kommentieren. Sonst ist nichts von dir sichtbar.${kind === "playlist" && foreign(id) ? " Songs von anderen sind nur dabei, wenn sie in Discover veröffentlicht sind." : ""}</p></div></div>`);
   const again = () => shareSheet(kind, id);
   el.onclick = async (e) => {
@@ -535,11 +556,35 @@ function shareSheet(kind, id) {
     if (d === "copy") return copy(linkOf(s.token));
     if (d === "send") return navigator.share({ title, text: say(kind, title), url: linkOf(s.token) }).catch(() => {});
     if (d === "pass") return form("Passwort für den Link", html`${field("Passwort", "p")}<p class="small muted">Leer lassen, um den Schutz zu entfernen.</p>`, "Speichern", async (f) => { await act("share_update", { id: s.id, password: f.get("p") }); setTimeout(again); });
+    if (d === "clip") return clipForm(id);
+    if (d === "when") return form("Erst ab einem Termin hörbar", html`<label class="field"><span>Datum und Uhrzeit</span><input type="datetime-local" name="d" value="${s.starts > Date.now() ? inputTime(s.starts) : ""}"></label>
+      <p class="small muted">Bis dahin sehen alle mit dem Link nur den Titel und einen Countdown. Leer lassen, damit der Link sofort geht.</p>`, "Speichern", async (f) => {
+      const ms = f.get("d") ? new Date(f.get("d")).getTime() : null;
+      if (ms && ms < Date.now()) throw new Error("Der Termin liegt in der Vergangenheit.");
+      await act("share_update", { id: s.id, from: ms }); setTimeout(again);
+    });
     if (d === "del") return form("Link löschen?", html`<p class="muted">Er funktioniert dann für niemanden mehr.</p>`, "Löschen", async () => { await act("share_delete", { id: s.id }); setTimeout(again); }, true);
     b.disabled = true;
     try { await act("share_create", { kind, target: id }); again(); } catch (x) { toast(x.message); b.disabled = false; }
   };
   el.onchange = async (e) => { const d = e.target.dataset.do; if (!d) return; const on = e.target.checked; try { await act("share_update", { id: e.target.closest(".share").dataset.id, [d]: on }); } catch (x) { toast(x.message); } again(); };
+}
+
+const when = (ms) => new Date(ms).toLocaleString("de-DE", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + " Uhr";
+const inputTime = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+// Nur ein Teil des Songs: Die App schneidet ihn selbst heraus, der Link bekommt nur diese kurze Datei.
+function clipForm(id) {
+  const s = song(id), v = currentOf(s), at = P.now()?.song.id === id ? Math.floor(P.position()) : 0;
+  form("Ausschnitt teilen", html`<p class="muted">Wer den Link bekommt, hört nur diesen Teil. Der ganze Song bleibt bei dir.</p>
+    <div class="clipbar">${field("Ab (Minute:Sekunde)", "a", time(at), html`inputmode="numeric" pattern="[0-9]{1,3}:[0-5][0-9]" required`)}<label class="field"><span>Länge</span><select name="l">${[15, 30, 45, 60, 90].map((n) => html`<option value="${n}" ${n === 30 ? "selected" : ""}>${n} Sekunden</option>`)}</select></label></div><div class="prog"><i></i></div>`, "Link erstellen", async (f) => {
+    const [m, sec] = f.get("a").split(":").map(Number), from = m * 60 + sec, bar = $("#sheet .prog");
+    if (from >= v.duration - 1) throw new Error(`Der Song ist nur ${time(v.duration)} lang.`);
+    const src = offline.saved.has(v.id) ? await offline.get(v.id) : await fetch(api.full(v.url)).then((r) => { if (!r.ok) throw new Error("Der Song ließ sich nicht laden."); return r.blob(); }, () => { throw new Error("Keine Verbindung zum Internet."); });
+    const c = await up.cutClip(src, from, +f.get("l"), (p) => bar?.style.setProperty("--p", p * 80 + "%"));
+    const path = await api.upload("clip", c.blob, "mp3", (p) => bar?.style.setProperty("--p", 80 + p * 20 + "%"));
+    await act("share_create", { kind: "song", target: id, clip: path, clip_from: from, clip_len: c.len, clip_peaks: c.peaks });
+    setTimeout(() => shareSheet("song", id));
+  });
 }
 
 // ---------- Aktionen ----------
@@ -579,6 +624,24 @@ const actions = {
   "account-del": () => form("Konto löschen?", html`<p class="muted">Alle deine Songs, Playlists und Teilen-Links werden endgültig gelöscht.</p>`, "Endgültig löschen", async () => { await call("account_delete"); await leave(); toast("Dein Konto ist gelöscht."); }, true),
   toggle: P.toggle, next: P.next, prev: P.prev, big: openBig, small: closeBig,
   tab: (d) => setTab(d.tab), jump: (d) => P.jump(+d.i), unqueue: (d) => P.removeAt(+d.i),
+  "mode-shuffle"() { P.setShuffle(!P.state.shuffle); toast(P.state.shuffle ? "Zufällige Reihenfolge an." : "Zufällige Reihenfolge aus."); },
+  "mode-repeat"() { const n = { off: "all", all: "one", one: "off" }[P.state.repeat]; P.setRepeat(n); toast({ off: "Wiederholen aus.", all: "Alle Songs werden wiederholt.", one: "Dieser Song wird wiederholt." }[n]); },
+  ver: (d) => P.switchVersion(d.v),
+  compare(d) { const s = song(d.id); if (P.now()?.song.id !== s.id) P.play([{ song: s.id, version: s.current }]); openBig(); },
+  async measure(d, el) {
+    const l = unmeasured(); let n = 0, ok = 0;
+    el.disabled = true;
+    for (const v of l) {
+      el.textContent = `Wird gemessen: ${++n} von ${l.length}`;
+      try {
+        const blob = offline.saved.has(v.id) ? await offline.get(v.id) : await fetch(api.full(v.url)).then((r) => { if (!r.ok) throw new Error(); return r.blob(); });
+        const r = await up.measureFile(blob);
+        if (r.loud === null) throw new Error();
+        await call("version_update", { id: v.id, ...r }); ok++;
+      } catch { store.set("nomeasure", [...store.get("nomeasure", []), v.id]); } // geht nicht (z. B. Apple Lossless): nicht noch einmal versuchen
+    }
+    await reload().catch(() => {}); render(); toast(ok === 1 ? "1 Song gemessen." : ok + " Songs gemessen.");
+  },
   play(d, el) {
     if (P.now()?.song.id === d.id && d.list !== "one" && !el.matches(".playbtn, .go")) return openBig();
     P.play(...queueFor(d.list, d.id));
@@ -779,7 +842,7 @@ function theirMenu(s, inList = []) {
     s.slug && !location.hash.startsWith("#/profil") && { label: "Profil von " + s.by, run: () => { location.hash = "#/profil/" + s.slug; } },
     { label: "Als Nächstes spielen", run: () => { P.addNext({ song: s.id }); toast("Kommt als Nächstes."); } },
     s.slug && !own && { label: isLiked(s.id) ? "Gefällt mir nicht mehr" : "Gefällt mir", run: () => like(s) },
-    t && { label: "Zu Playlist hinzufügen", run: () => addTo(s) }, ...inList,
+    t && !s.clip && { label: "Zu Playlist hinzufügen", run: () => addTo(s) }, ...inList,
     s.slug && { label: "Link kopieren", run: () => copy(linkOf(t)) },
     s.slug && !own && !isSaved(t) && { label: "In iTape speichern", run: () => keep({ token: t, data: { kind: "song", title: s.title, songs: [s] } }).then(() => { toast("Liegt jetzt in iTape unter „Geteilt“."); background(); }, (e) => toast(e.message)) },
     s.slug && (own ? { label: "Nicht mehr veröffentlichen", bad: true, run: () => unpublish(s.id) } : { label: "Melden", bad: true, run: () => report({ token: t }, s.title) }),
@@ -821,10 +884,10 @@ function pickOthers(id) {
   };
   load();
 }
-const edit = (s) => form("Angaben bearbeiten", html`${field("Titel", "title", s.title)}${field("Künstler", "artist", s.artist)}<label class="field"><span>Notizen (siehst nur du)</span><textarea name="notes">${s.notes}</textarea></label>
+const edit = (s) => form("Angaben bearbeiten", html`${field("Titel", "title", s.title)}${field("Künstler", "artist", s.artist)}<label class="field"><span>Songtext (sehen alle, die den Song hören)</span><textarea name="lyrics" rows="6">${s.lyrics ?? ""}</textarea></label><label class="field"><span>Notizen (siehst nur du)</span><textarea name="notes">${s.notes}</textarea></label>
   <label class="field"><span>Neues Bild</span><input name="cover" type="file" accept="image/*"></label><div class="field"><span>Oder ein Farbverlauf</span>${up.swatches()}</div>${api.loggedIn() ? tagField(s.tag) : ""}`, "Speichern", async (f) => {
   const file = f.get("cover"), pic = file?.size ? await up.coverJpg(file) : f.get("art") !== null ? await art.blob(+f.get("art")) : null, cover = pic ? await api.upload("cover", pic, "jpg") : undefined;
-  await act("song_update", { id: s.id, title: f.get("title"), artist: f.get("artist"), notes: f.get("notes"), cover, tag: f.get("tag") ?? undefined });
+  await act("song_update", { id: s.id, title: f.get("title"), artist: f.get("artist"), notes: f.get("notes"), lyrics: f.get("lyrics"), cover, tag: f.get("tag") ?? undefined });
 });
 
 // ---------- Ereignisse ----------
@@ -855,13 +918,16 @@ main.addEventListener("input", (e) => {
 });
 main.addEventListener("change", (e) => {
   if (e.target.id === "quality") return up.setQuality(e.target.value);
+  if (e.target.id === "norm") return P.set("norm", e.target.checked);
+  if (e.target.id === "fade") return P.set("fade", +e.target.value);
+  if (e.target.id === "weekly") { const on = e.target.checked; return call("prefs_save", { weekly: on }).then(() => { lib.weekly = on; toast(on ? "Wochenrückblick an." : "Wochenrückblick aus."); }, (x) => toast(x.message)); }
   if (e.target.id !== "newver" || !e.target.files[0]) return;
   const file = e.target.files[0], s = song(e.target.dataset.id), ready = up.prepare(file); ready.catch(() => {});
   e.target.value = "";
   form("Neue Version von „" + s.title + "“", html`${field("Name", "l", "Version " + (s.versions.length + 1))}<p class="small muted">${file.name}</p><div class="prog"><i></i></div>`, "Hochladen", async (f) => {
     const r = await ready, bar = $("#sheet .prog");
     const path = await api.upload("audio", r.blob, r.ext, (p) => bar?.style.setProperty("--p", p * 100 + "%"), { version: true });
-    await act("version_add", { song: s.id, label: f.get("l"), path, size: r.blob.size, duration: r.duration, peaks: r.peaks });
+    await act("version_add", { song: s.id, label: f.get("l"), path, size: r.blob.size, duration: r.duration, peaks: r.peaks, tone: r.tone, bpm: r.bpm, loud: r.loud });
     toast("Neue Version ist da.");
   });
 });

@@ -17,6 +17,10 @@ export function wave(song, v, marks = true) {
     ${svg("")}${svg("done")}${marks && v.duration ? song.comments.filter((c) => c.version === v.id).map((c) => html`<i style="left:${(c.at / v.duration) * 100}%"></i>`) : ""}</div>`;
 }
 
+// Tonart und Tempo, wenn bekannt
+export const sound = (v) => [v.tone, v.bpm ? Math.round(v.bpm) + " BPM" : ""].filter(Boolean).join(" · ");
+const REPEAT = { off: "Wiederholen aus", all: "Alle wiederholen", one: "Diesen Song wiederholen" };
+
 export function comments(song, v, canDelete) {
   const list = song.comments.filter((c) => c.version === v.id);
   return html`<div class="talk" data-song="${song.id}" data-version="${v.id}">
@@ -81,12 +85,15 @@ function drawBig() {
       <div class="big ${big.dataset.art && big.dataset.art !== art && !big.classList.contains("morph") ? "swap" : ""}"><span class="disc" aria-hidden="true"></span>${cover(song, true)}</div><div class="rest"></div></div>`;
     big.dataset.art = art;
   }
-  $(".rest", big).innerHTML = html`<div><p class="title">${song.title}</p><p class="muted">${[song.artist, song.versions.length > 1 || v.label !== "Version 1" ? v.label : ""].filter(Boolean).join(" · ")}</p>
-      <div style="margin-top:18px">${wave(song, v)}<div class="times num"><span class="t-now"></span><span>${time(v.duration)}</span></div></div>
-      <div class="controls" style="margin-top:14px"><button class="icon" data-act="prev" aria-label="Zurück">${icon("prev")}</button><button class="icon play" data-act="toggle"></button><button class="icon" data-act="next" aria-label="Weiter">${icon("next")}</button></div></div>
+  if (tab === "text" && !song.lyrics) tab = "queue";
+  const r = P.state.repeat, vers = song.versions.length > 1 && !song.link && !song.team ? [...song.versions].reverse() : [];
+  $(".rest", big).innerHTML = html`<div><p class="title">${song.title}</p><p class="muted">${[song.artist, song.versions.length > 1 || v.label !== "Version 1" ? v.label : "", sound(v)].filter(Boolean).join(" · ")}</p>
+      ${vers.length ? html`<div class="chips vers" role="group" aria-label="Version vergleichen">${vers.map((x) => html`<button data-act="ver" data-v="${x.id}" aria-pressed="${x.id === v.id}">${x.label}</button>`)}</div>` : ""}
+      <div style="margin-top:18px">${wave(song, v)}<div class="times num"><span class="t-now"></span><span>${time(v.duration)}</span></div><p class="live-say small" aria-live="polite"></p></div>
+      <div class="controls" style="margin-top:6px"><button class="icon mode ${P.state.shuffle ? "lit" : ""}" data-act="mode-shuffle" aria-pressed="${P.state.shuffle}" aria-label="Zufällig" title="Zufällig">${icon("shuffle")}</button><button class="icon" data-act="prev" aria-label="Zurück">${icon("prev")}</button><button class="icon play" data-act="toggle"></button><button class="icon" data-act="next" aria-label="Weiter">${icon("next")}</button><button class="icon mode ${r !== "off" ? "lit" : ""}" data-act="mode-repeat" aria-label="${REPEAT[r]}" title="${REPEAT[r]}">${icon(r === "one" ? "repeat1" : "repeat")}</button></div></div>
     <div><div class="seg" role="tablist"><button role="tab" data-act="tab" data-tab="queue" aria-selected="${tab === "queue"}">Als Nächstes</button>
-        <button role="tab" data-act="tab" data-tab="talk" aria-selected="${tab === "talk"}">Kommentare</button></div>
-      <div style="padding-top:12px">${tab === "talk" ? comments(song, v, !song.link && !song.team) : up.length
+        <button role="tab" data-act="tab" data-tab="talk" aria-selected="${tab === "talk"}">Kommentare</button>${song.lyrics ? html`<button role="tab" data-act="tab" data-tab="text" aria-selected="${tab === "text"}">Songtext</button>` : ""}</div>
+      <div style="padding-top:12px">${tab === "text" ? html`<p class="lyrics">${song.lyrics}</p>` : tab === "talk" ? comments(song, v, !song.link && !song.team) : up.length
         ? html`<ul class="rows" style="border:0">${up.map((i, n) => { const r = P.resolve(i); return r && html`<li class="row"><button class="open" data-act="jump" data-i="${P.state.index + 1 + n}">${cover(r.song)}<span style="min-width:0"><b class="cut">${r.song.title}</b><span class="sub cut">${r.song.artist}</span></span></button>
             <button class="icon" data-act="unqueue" data-i="${P.state.index + 1 + n}" aria-label="${r.song.title} aus der Warteschlange nehmen">${icon("x")}</button></li>`; })}</ul>`
         : html`<p class="muted">Danach kommt nichts mehr.</p>`}</div></div>`;
@@ -106,6 +113,12 @@ export function tick() {
   for (const e of $$(".t-now")) e.textContent = time(pos);
   mini.style.setProperty("--p", pc + "%");
   for (const f of $$(".talk")) { const i = $("[name=body]", f); if (i) i.placeholder = "Kommentar bei " + time(t?.version.id === f.dataset.version ? pos : 0); }
+  // Kommentare erscheinen beim Abspielen an ihrer Stelle, jeweils ein paar Sekunden lang
+  const live = $(".live-say", big);
+  if (live && t) {
+    const c = t.song.comments.filter((x) => x.version === t.version.id && pos >= x.at && pos < x.at + 5).pop(), say = c ? `${c.name}: ${c.body}` : "";
+    if (live.textContent !== say) live.textContent = say;
+  }
 }
 
 // Spulen auf der Wellenform: ziehen, tippen oder Pfeiltasten. Läuft der Song noch nicht, startet er dort.

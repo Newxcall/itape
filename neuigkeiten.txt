@@ -1,3 +1,3 @@
-- Neu: Profilen folgen und „Gefällt mir“ für Songs aus Discover
-- Genres in Discover und gemeinsame Playlists mit Freunden
-- Schlaf-Timer, „Zuletzt gehört“ und mehr Songs in geteilten Playlists
+- Neu: Versionen vergleichen, Songtext, Zufall und Wiederholen im Player
+- Tonart, Tempo und Lautstärke werden beim Hochladen ungefähr erkannt
+- Ausschnitt teilen, Link erst ab einem Termin, Wochenrückblick

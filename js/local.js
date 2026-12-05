@@ -33,7 +33,7 @@ const now = () => Date.now() / 1000;
 const song = (id) => data.songs.find((s) => s.id === id) ?? fail("Song nicht gefunden.");
 const withVersion = (id) => data.songs.find((s) => s.versions.some((v) => v.id === id)) ?? fail("Version nicht gefunden.");
 const name = (v, what) => String(v ?? "").trim().slice(0, 200) || fail(what);
-const version = (b, label) => ({ id: crypto.randomUUID(), label: b.label || label, path: b.path, ext: b.path.split(".").pop(), size: b.size ?? 0, duration: b.duration, peaks: b.peaks, created: now() });
+const version = (b, label) => ({ id: crypto.randomUUID(), label: b.label || label, path: b.path, ext: b.path.split(".").pop(), size: b.size ?? 0, duration: b.duration, peaks: b.peaks, tone: b.tone || "", bpm: b.bpm || 0, loud: b.loud ?? null, created: now() });
 
 const actions = {
   async library() {
@@ -47,7 +47,7 @@ const actions = {
   },
   async song_create(b) {
     if (data.songs.length >= LIMIT) { await drop([b.path, b.cover]); fail(`Ohne Konto gehen ${LIMIT} Songs.`, { status: 402 }); }
-    const v = version(b, "Version 1"), s = { id: crypto.randomUUID(), title: name(b.title, "Der Song braucht einen Titel."), artist: b.artist ?? "", notes: b.notes ?? "", cover: b.cover ?? null, current: v.id, fav: false, created: now(), versions: [v], comments: [] };
+    const v = version(b, "Version 1"), s = { id: crypto.randomUUID(), title: name(b.title, "Der Song braucht einen Titel."), artist: b.artist ?? "", notes: b.notes ?? "", lyrics: b.lyrics ?? "", cover: b.cover ?? null, current: v.id, fav: false, created: now(), versions: [v], comments: [] };
     data.songs.unshift(s); await save();
     navigator.storage?.persist?.();
     return { id: s.id, version: v.id };
@@ -55,7 +55,7 @@ const actions = {
   async song_update(b) {
     const s = song(b.id), old = s.cover;
     if (b.title !== undefined) s.title = name(b.title, "Der Song braucht einen Titel.");
-    for (const k of ["artist", "notes", "fav"]) if (b[k] !== undefined) s[k] = b[k];
+    for (const k of ["artist", "notes", "fav", "lyrics"]) if (b[k] !== undefined) s[k] = b[k];
     if (b.cover) s.cover = b.cover;
     await save();
     if (old && old !== s.cover) await drop([old]);
@@ -77,6 +77,7 @@ const actions = {
     const s = withVersion(b.id);
     if (b.label !== undefined) s.versions.find((v) => v.id === b.id).label = name(b.label, "Die Version braucht einen Namen.");
     if (b.current) s.current = b.id;
+    if (b.loud !== undefined) Object.assign(s.versions.find((v) => v.id === b.id), { tone: b.tone || "", bpm: b.bpm || 0, loud: b.loud ?? null });
     await save();
   },
   async version_delete(b) {
@@ -128,9 +129,9 @@ export async function moveTo(remote, send, step) {
         for (const [n, v] of versions.entries()) {
           const blob = await file(v.path), pic = !n && s.cover && await file(s.cover), up = (p) => step((i + (n + p) / versions.length) / all.length);
           const cover = pic ? await send("cover", pic, "jpg") : null, path = await send("audio", blob, v.ext, up, { version: n > 0 });
-          const info = { path, label: v.label, duration: v.duration, peaks: v.peaks };
+          const info = { path, label: v.label, duration: v.duration, peaks: v.peaks, tone: v.tone, bpm: v.bpm, loud: v.loud };
           if (n) map[v.id] = (await remote("version_add", { song: made, ...info })).id;
-          else { const r = await remote("song_create", { title: s.title, artist: s.artist, notes: s.notes, cover, ...info }); made = r.id; map[v.id] = r.version; }
+          else { const r = await remote("song_create", { title: s.title, artist: s.artist, notes: s.notes, lyrics: s.lyrics, cover, ...info }); made = r.id; map[v.id] = r.version; }
         }
         await remote("version_update", { id: map[s.current], current: true });
         if (s.fav) await remote("song_update", { id: made, fav: true });
