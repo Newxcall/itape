@@ -121,7 +121,7 @@ html[data-theme="light"] .err { color: #c62828; }
 .row .end { color: var(--dim); font-size: 12.5px; display: flex; align-items: center; gap: 8px; }
 .row .end svg { width: 14px; height: 14px; }
 .row > .icon { color: var(--fg); } .row > .icon svg { width: 19px; }
-.row.off { opacity: .45; }
+.row.off { opacity: .45; } .picks { min-height: 40vh; align-content: start; }
 @media (hover: hover) { .row:hover { background: var(--surface); } }
 .cover { position: relative; display: block; aspect-ratio: 1; width: 100%; border-radius: 12px; overflow: hidden; background: var(--surface-2); color: var(--dim); }
 .row .cover, .mini .cover { border-radius: 9px; }

@@ -1,2 +1,2 @@
-- Neu: Statistik für deine Songs in Discover
-- Du siehst Wiedergaben, Profilbesuche und was gut läuft
+- Neu: Songs von anderen in deine Playlists legen
+- Geht aus Discover und aus geteilten Links
