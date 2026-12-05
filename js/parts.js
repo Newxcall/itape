@@ -22,8 +22,8 @@ export function comments(song, v, canDelete) {
   return html`<div class="talk" data-song="${song.id}" data-version="${v.id}">
     ${list.length ? html`<ul class="comments">${list.map((c) => html`<li><button class="at num" data-act="at" data-at="${c.at}" aria-label="Zu ${time(c.at)} springen">${time(c.at)}</button><p><b>${c.name}</b> ${c.body}</p>
       ${canDelete ? html`<button class="icon" data-act="comment-del" data-id="${c.id}" aria-label="Kommentar löschen">${icon("x")}</button>` : ""}</li>`)}</ul>` : ""}
-    <form class="say">${canDelete ? "" : html`<input name="name" placeholder="Dein Name" aria-label="Dein Name" maxlength="40" required value="${store.get("name", "")}">`}
-      <input name="body" placeholder="Kommentar bei 0:00" aria-label="Kommentar" maxlength="500" required autocomplete="off"><button class="btn btn-ghost">Senden</button></form>
+    ${song.team ? "" : html`<form class="say">${canDelete ? "" : html`<input name="name" placeholder="Dein Name" aria-label="Dein Name" maxlength="40" required value="${store.get("name", "")}">`}
+      <input name="body" placeholder="Kommentar bei 0:00" aria-label="Kommentar" maxlength="500" required autocomplete="off"><button class="btn btn-ghost">Senden</button></form>`}
     ${canDelete ? html`<p class="small muted" style="margin-top:8px">Kommentare sehen auch alle, mit denen du den Song teilst.</p>` : ""}</div>`;
 }
 
@@ -77,7 +77,7 @@ function drawBig() {
   const art = song.id + !!song.link + (song.coverUrl?.split("?")[0] ?? "");
   if (big.dataset.art !== art || !$(".rest", big)) {
     big.innerHTML = html`<div class="in"><div class="bar-top"><button class="icon" data-act="small" aria-label="Player schließen">${icon("close")}</button>
-      ${html`<div>${song.link ? "" : html`<button class="icon" data-act="share" data-kind="song" data-id="${song.id}" aria-label="Song senden">${icon("share")}</button>`}<button class="icon" data-act="menu" data-id="${song.id}" aria-label="Mehr">${icon("more")}</button></div>`}</div>
+      ${html`<div><button class="icon" data-act="timer" aria-label="Schlaf-Timer" title="Schlaf-Timer">${icon("moon")}</button>${song.link || song.team ? "" : html`<button class="icon" data-act="share" data-kind="song" data-id="${song.id}" aria-label="Song senden">${icon("share")}</button>`}<button class="icon" data-act="menu" data-id="${song.id}" aria-label="Mehr">${icon("more")}</button></div>`}</div>
       <div class="big ${big.dataset.art && big.dataset.art !== art && !big.classList.contains("morph") ? "swap" : ""}"><span class="disc" aria-hidden="true"></span>${cover(song, true)}</div><div class="rest"></div></div>`;
     big.dataset.art = art;
   }
@@ -86,10 +86,12 @@ function drawBig() {
       <div class="controls" style="margin-top:14px"><button class="icon" data-act="prev" aria-label="Zurück">${icon("prev")}</button><button class="icon play" data-act="toggle"></button><button class="icon" data-act="next" aria-label="Weiter">${icon("next")}</button></div></div>
     <div><div class="seg" role="tablist"><button role="tab" data-act="tab" data-tab="queue" aria-selected="${tab === "queue"}">Als Nächstes</button>
         <button role="tab" data-act="tab" data-tab="talk" aria-selected="${tab === "talk"}">Kommentare</button></div>
-      <div style="padding-top:12px">${tab === "talk" ? comments(song, v, !song.link) : up.length
+      <div style="padding-top:12px">${tab === "talk" ? comments(song, v, !song.link && !song.team) : up.length
         ? html`<ul class="rows" style="border:0">${up.map((i, n) => { const r = P.resolve(i); return r && html`<li class="row"><button class="open" data-act="jump" data-i="${P.state.index + 1 + n}">${cover(r.song)}<span style="min-width:0"><b class="cut">${r.song.title}</b><span class="sub cut">${r.song.artist}</span></span></button>
             <button class="icon" data-act="unqueue" data-i="${P.state.index + 1 + n}" aria-label="${r.song.title} aus der Warteschlange nehmen">${icon("x")}</button></li>`; })}</ul>`
         : html`<p class="muted">Danach kommt nichts mehr.</p>`}</div></div>`;
+  const tb = $('[data-act="timer"]', big), z = P.sleeping();
+  tb?.classList.toggle("on", !!z); tb?.setAttribute("title", z === "end" ? "Stoppt nach diesem Song" : z ? `Stoppt in ${z} Min.` : "Schlaf-Timer");
 }
 
 // Läuft mehrmals pro Sekunde: nur Fortschritt anzeigen, nichts neu aufbauen

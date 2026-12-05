@@ -9,6 +9,7 @@ const audio = document.getElementById("audio");
 export const state = { queue: [], index: -1, playing: false };
 let lookup = () => null, refresh = async () => {}, notify = () => {}, tick = () => {};
 let heard = 0, lastAt = 0, listened = () => {}; // gehörte Sekunden des laufenden Songs
+let timer = 0, timerAt = 0, endOfSong = false; // Schlaf-Timer
 let loadNo = 0, blobUrl = null, prepared = null, retried = false, wantSeek = 0;
 
 export function setup(o) { ({ lookup, refresh, notify, tick, listened } = o); }
@@ -88,6 +89,13 @@ export function cleanQueue() {
   state.queue = state.queue.filter((i) => resolve(i)); state.index = state.queue.indexOf(cur);
   session(now()); prepareNext();
 }
+// Schlaf-Timer: nach Minuten oder am Ende des laufenden Songs anhalten (0 = aus)
+export function sleep(min) {
+  clearTimeout(timer); timer = 0; timerAt = 0; endOfSong = min === "end";
+  if (min > 0) { timerAt = Date.now() + min * 60000; timer = setTimeout(() => { timer = 0; timerAt = 0; audio.pause(); notify(); }, min * 60000); }
+  notify();
+}
+export const sleeping = () => endOfSong ? "end" : timerAt ? Math.max(1, Math.ceil((timerAt - Date.now()) / 60000)) : 0;
 export const volume = (v) => { if (v !== undefined) { audio.volume = v; store.set("volume", v); } return audio.volume; };
 audio.volume = store.get("volume", 1);
 
@@ -120,6 +128,7 @@ audio.addEventListener("playing", () => { retried = false; state.playing = true;
 audio.addEventListener("pause", () => { if (audio.ended || audio.error) return; state.playing = false; if (ms) ms.playbackState = "paused"; notify(); });
 audio.addEventListener("ended", () => {
   heard = 0;
+  if (endOfSong) { endOfSong = false; state.playing = false; if (ms) ms.playbackState = "paused"; return notify(); }
   if (state.index < state.queue.length - 1) return next();
   state.playing = false; if (ms) ms.playbackState = "paused"; notify();
 });

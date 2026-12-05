@@ -1,2 +1,3 @@
-- Neu: Songs von anderen in deine Playlists legen
-- Geht aus Discover und aus geteilten Links
+- Neu: Profilen folgen und „Gefällt mir“ für Songs aus Discover
+- Genres in Discover und gemeinsame Playlists mit Freunden
+- Schlaf-Timer, „Zuletzt gehört“ und mehr Songs in geteilten Playlists
