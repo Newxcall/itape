@@ -14,8 +14,46 @@ export function wave(song, v, marks = true) {
   const p = v.peaks.length ? v.peaks : Array(140).fill(12), d = bars(p), box = `0 0 ${p.length * 3 - 1} 100`;
   const svg = (c) => html`<svg class="${c}" viewBox="${box}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}"/></svg>`;
   return html`<div class="wave" data-song="${song.id}" data-version="${v.id}" data-len="${v.duration}" role="slider" tabindex="0" aria-label="Stelle im Song" aria-valuemin="0" aria-valuemax="${Math.round(v.duration)}" aria-valuenow="0">
-    ${svg("")}${svg("done")}${marks && v.duration ? song.comments.filter((c) => c.version === v.id).map((c) => html`<i style="left:${(c.at / v.duration) * 100}%"></i>`) : ""}</div>`;
+    ${svg("")}${svg("done")}${marks && v.duration ? song.comments.filter((c) => c.version === v.id).map((c) => html`<i style="left:${(c.at / v.duration) * 100}%"></i>`) : ""}
+    ${v.duration ? (v.marks ?? []).map((m) => html`<u style="left:${(m.at / v.duration) * 100}%"></u>`) : ""}<span class="loop" hidden></span></div>`;
 }
+// Abschnitte (Intro, Hook …) als Knöpfe: Tippen springt hin
+export const sections = (song, v) => v.marks?.length ? html`<div class="chips marks" role="group" aria-label="Abschnitte">${v.marks.map((m) => html`<button data-act="mark" data-song="${song.id}" data-v="${v.id}" data-at="${m.at}"><span class="num">${time(m.at)}</span> ${m.label}</button>`)}</div>` : "";
+// A-B-Schleife und Tempo
+const RATE = (r) => String(r).replace(".", ",") + "×";
+function tools() {
+  const l = P.getLoop(), a = abStart();
+  return html`<div class="tools"><button class="btn btn-ghost ${l || a !== null ? "lit" : ""}" data-act="ab" aria-pressed="${!!l}">${l ? `Schleife ${time(l.a)}–${time(l.b)} aus` : a !== null ? `B setzen (ab ${time(a)})` : "A-B-Schleife"}</button>
+    <button class="btn btn-ghost ${P.settings.rate !== 1 ? "lit" : ""}" data-act="rate" aria-label="Tempo ${RATE(P.settings.rate)}" title="Tempo">Tempo ${RATE(P.settings.rate)}</button></div>`;
+}
+let abA = null, abSong = null;
+const abStart = () => abSong === P.now()?.song.id ? abA : null;
+export function abTap() {
+  if (P.getLoop()) { P.setLoop(); abA = null; return "Schleife aus."; }
+  const pos = P.position();
+  if (abStart() === null) { abA = pos; abSong = P.now()?.song.id; drawPlayer(); return `A bei ${time(pos)}. Tippe noch einmal für das Ende.`; }
+  const a = abA; abA = null;
+  if (pos <= a + 0.5) { drawPlayer(); return "Das Ende muss nach dem Anfang liegen."; }
+  P.setLoop(a, pos); return `Schleife von ${time(a)} bis ${time(pos)}.`;
+}
+export const nextRate = () => { const l = P.rates; P.setRate(l[(l.indexOf(P.settings.rate) + 1) % l.length]); return "Tempo " + RATE(P.settings.rate); };
+
+// Songtext: mit Zeitangaben ([0:12.50] Zeile, wie LRC) läuft er mit dem Song mit
+const STAMP = /^\[(\d{1,3}):(\d{1,2}(?:[.,]\d{1,3})?)\]\s?(.*)$/;
+export function parseLyrics(t = "") {
+  const rows = t.split(/\r?\n/), lines = [];
+  let synced = 0;
+  for (const r of rows) { const m = r.match(STAMP); if (m) { synced++; lines.push({ at: +m[1] * 60 + parseFloat(m[2].replace(",", ".")), text: m[3] }); } else if (r.trim()) lines.push({ at: null, text: r }); }
+  return { synced: synced > 0 && synced >= lines.length / 2, lines };
+}
+export const plainLyrics = (t = "") => t.split(/\r?\n/).map((r) => r.replace(STAMP, "$3")).join("\n");
+export function lyrics(song, v) {
+  const p = parseLyrics(song.lyrics);
+  if (!p.synced) return html`<p class="lyrics">${plainLyrics(song.lyrics)}</p>`;
+  return html`<div class="lyrics synced" data-song="${song.id}" data-v="${v.id}">${p.lines.map((l) => l.at === null ? html`<p>${l.text}</p>` : html`<p><button data-act="mark" data-song="${song.id}" data-v="${v.id}" data-at="${l.at}">${l.text || "♪"}</button></p>`)}</div>`;
+}
+const stamp = (s) => { const m = Math.floor(s / 60), r = s - m * 60; return `[${String(m).padStart(2, "0")}:${r.toFixed(2).padStart(5, "0")}]`; };
+export const toLrc = (lines, times) => lines.map((l, i) => (times[i] === undefined ? "" : stamp(times[i]) + " ") + l).join("\n");
 
 // Tonart und Tempo, wenn bekannt
 export const sound = (v) => [v.tone, v.bpm ? Math.round(v.bpm) + " BPM" : ""].filter(Boolean).join(" · ");
@@ -24,11 +62,11 @@ const REPEAT = { off: "Wiederholen aus", all: "Alle wiederholen", one: "Diesen S
 export function comments(song, v, canDelete) {
   const list = song.comments.filter((c) => c.version === v.id);
   return html`<div class="talk" data-song="${song.id}" data-version="${v.id}">
-    ${list.length ? html`<ul class="comments">${list.map((c) => html`<li><button class="at num" data-act="at" data-at="${c.at}" aria-label="Zu ${time(c.at)} springen">${time(c.at)}</button><p><b>${c.name}</b> ${c.body}</p>
-      ${canDelete ? html`<button class="icon" data-act="comment-del" data-id="${c.id}" aria-label="Kommentar löschen">${icon("x")}</button>` : ""}</li>`)}</ul>` : ""}
+    ${list.length ? html`<ul class="comments">${list.map((c) => html`<li class="${c.done ? "done" : ""}"><button class="at num" data-act="at" data-at="${c.at}" aria-label="Zu ${time(c.at)} springen">${time(c.at)}</button><p><b>${c.name}</b> ${c.body}</p>
+      ${canDelete ? html`<button class="icon task ${c.done ? "on" : ""}" data-act="task" data-id="${c.id}" aria-pressed="${!!c.done}" aria-label="${c.done ? "Wieder offen" : "Als erledigt abhaken"}" title="${c.done ? "Erledigt" : "Abhaken"}">${icon("check")}</button><button class="icon" data-act="comment-del" data-id="${c.id}" aria-label="Kommentar löschen">${icon("x")}</button>` : ""}</li>`)}</ul>` : ""}
     ${song.team ? "" : html`<form class="say">${canDelete ? "" : html`<input name="name" placeholder="Dein Name" aria-label="Dein Name" maxlength="40" required value="${store.get("name", "")}">`}
       <input name="body" placeholder="Kommentar bei 0:00" aria-label="Kommentar" maxlength="500" required autocomplete="off"><button class="btn btn-ghost">Senden</button></form>`}
-    ${canDelete ? html`<p class="small muted" style="margin-top:8px">Kommentare sehen auch alle, mit denen du den Song teilst.</p>` : ""}</div>`;
+    ${canDelete ? html`<p class="small muted" style="margin-top:8px">Kommentare sehen auch alle, mit denen du den Song teilst. Mit dem Haken machst du sie zur erledigten Aufgabe.</p>` : ""}</div>`;
 }
 
 // ---------- Player-Anzeigen ----------
@@ -89,11 +127,11 @@ function drawBig() {
   const r = P.state.repeat, vers = song.versions.length > 1 && !song.link && !song.team ? [...song.versions].reverse() : [];
   $(".rest", big).innerHTML = html`<div><p class="title">${song.title}</p><p class="muted">${[song.artist, song.versions.length > 1 || v.label !== "Version 1" ? v.label : "", sound(v)].filter(Boolean).join(" · ")}</p>
       ${vers.length ? html`<div class="chips vers" role="group" aria-label="Version vergleichen">${vers.map((x) => html`<button data-act="ver" data-v="${x.id}" aria-pressed="${x.id === v.id}">${x.label}</button>`)}</div>` : ""}
-      <div style="margin-top:18px">${wave(song, v)}<div class="times num"><span class="t-now"></span><span>${time(v.duration)}</span></div><p class="live-say small" aria-live="polite"></p></div>
-      <div class="controls" style="margin-top:6px"><button class="icon mode ${P.state.shuffle ? "lit" : ""}" data-act="mode-shuffle" aria-pressed="${P.state.shuffle}" aria-label="Zufällig" title="Zufällig">${icon("shuffle")}</button><button class="icon" data-act="prev" aria-label="Zurück">${icon("prev")}</button><button class="icon play" data-act="toggle"></button><button class="icon" data-act="next" aria-label="Weiter">${icon("next")}</button><button class="icon mode ${r !== "off" ? "lit" : ""}" data-act="mode-repeat" aria-label="${REPEAT[r]}" title="${REPEAT[r]}">${icon(r === "one" ? "repeat1" : "repeat")}</button></div></div>
+      <div style="margin-top:18px">${wave(song, v)}<div class="times num"><span class="t-now"></span><span>${time(v.duration)}</span></div><p class="live-say small" aria-live="polite"></p>${sections(song, v)}</div>
+      <div class="controls" style="margin-top:6px"><button class="icon mode ${P.state.shuffle ? "lit" : ""}" data-act="mode-shuffle" aria-pressed="${P.state.shuffle}" aria-label="Zufällig" title="Zufällig">${icon("shuffle")}</button><button class="icon" data-act="prev" aria-label="Zurück">${icon("prev")}</button><button class="icon play" data-act="toggle"></button><button class="icon" data-act="next" aria-label="Weiter">${icon("next")}</button><button class="icon mode ${r !== "off" ? "lit" : ""}" data-act="mode-repeat" aria-label="${REPEAT[r]}" title="${REPEAT[r]}">${icon(r === "one" ? "repeat1" : "repeat")}</button></div>${tools()}</div>
     <div><div class="seg" role="tablist"><button role="tab" data-act="tab" data-tab="queue" aria-selected="${tab === "queue"}">Als Nächstes</button>
         <button role="tab" data-act="tab" data-tab="talk" aria-selected="${tab === "talk"}">Kommentare</button>${song.lyrics ? html`<button role="tab" data-act="tab" data-tab="text" aria-selected="${tab === "text"}">Songtext</button>` : ""}</div>
-      <div style="padding-top:12px">${tab === "text" ? html`<p class="lyrics">${song.lyrics}</p>` : tab === "talk" ? comments(song, v, !song.link && !song.team) : up.length
+      <div style="padding-top:12px">${tab === "text" ? lyrics(song, v) : tab === "talk" ? comments(song, v, !song.link && !song.team) : up.length
         ? html`<ul class="rows" style="border:0">${up.map((i, n) => { const r = P.resolve(i); return r && html`<li class="row"><button class="open" data-act="jump" data-i="${P.state.index + 1 + n}">${cover(r.song)}<span style="min-width:0"><b class="cut">${r.song.title}</b><span class="sub cut">${r.song.artist}</span></span></button>
             <button class="icon" data-act="unqueue" data-i="${P.state.index + 1 + n}" aria-label="${r.song.title} aus der Warteschlange nehmen">${icon("x")}</button></li>`; })}</ul>`
         : html`<p class="muted">Danach kommt nichts mehr.</p>`}</div></div>`;
@@ -109,8 +147,18 @@ export function tick() {
     if (w.dataset.drag) continue;
     w.style.setProperty("--p", on ? pc + "%" : "0%");
     w.setAttribute("aria-valuenow", on ? Math.round(pos) : 0); w.setAttribute("aria-valuetext", time(on ? pos : 0));
+    const lp = $(".loop", w), l = on && P.getLoop(), len = +w.dataset.len || dur;
+    if (lp) { lp.hidden = !l; if (l && len) { lp.style.left = (l.a / len) * 100 + "%"; lp.style.width = ((l.b - l.a) / len) * 100 + "%"; } }
   }
   for (const e of $$(".t-now")) e.textContent = time(pos);
+  // Mitlaufender Songtext: aktuelle Zeile hervorheben, im Player mitscrollen
+  for (const box of $$(".lyrics.synced")) {
+    const ls = $$("button", box), on = t && box.dataset.v === t.version.id;
+    let cur = -1;
+    if (on) ls.forEach((b, i) => { if (+b.dataset.at <= pos + 0.15) cur = i; });
+    ls.forEach((b, i) => b.classList.toggle("on", i === cur));
+    if (on && cur >= 0 && box.dataset.cur !== String(cur)) { box.dataset.cur = cur; if (big.contains(box)) ls[cur].scrollIntoView({ block: "center", behavior: calm.matches ? "instant" : "smooth" }); }
+  }
   mini.style.setProperty("--p", pc + "%");
   for (const f of $$(".talk")) { const i = $("[name=body]", f); if (i) i.placeholder = "Kommentar bei " + time(t?.version.id === f.dataset.version ? pos : 0); }
   // Kommentare erscheinen beim Abspielen an ihrer Stelle, jeweils ein paar Sekunden lang

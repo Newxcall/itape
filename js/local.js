@@ -56,6 +56,7 @@ const actions = {
     const s = song(b.id), old = s.cover;
     if (b.title !== undefined) s.title = name(b.title, "Der Song braucht einen Titel.");
     for (const k of ["artist", "notes", "fav", "lyrics"]) if (b[k] !== undefined) s[k] = b[k];
+    if (b.auto !== undefined) { s.auto = !!b.auto; if (s.auto) s.current = s.versions[0].id; }
     if (b.cover) s.cover = b.cover;
     await save();
     if (old && old !== s.cover) await drop([old]);
@@ -70,13 +71,13 @@ const actions = {
     const s = song(b.song);
     if (s.versions.length >= MAX_VERSIONS) { await drop([b.path]); fail(`Mehr als ${MAX_VERSIONS} Versionen gehen nicht. Lösche zuerst eine alte.`); }
     const v = version(b, "Version " + (s.versions.length + 1));
-    s.versions.unshift(v); s.current = v.id; await save();
+    s.versions.unshift(v); if (s.auto !== false) s.current = v.id; await save();
     return { id: v.id };
   },
   async version_update(b) {
     const s = withVersion(b.id);
     if (b.label !== undefined) s.versions.find((v) => v.id === b.id).label = name(b.label, "Die Version braucht einen Namen.");
-    if (b.current) s.current = b.id;
+    if (b.current) { s.current = b.id; s.auto = b.id === s.versions[0].id; }
     if (b.loud !== undefined) Object.assign(s.versions.find((v) => v.id === b.id), { tone: b.tone || "", bpm: b.bpm || 0, loud: b.loud ?? null });
     await save();
   },
@@ -91,13 +92,20 @@ const actions = {
   async playlist_save(b) {
     const title = name(b.title, "Die Playlist braucht einen Namen."), songs = [...new Set(b.songs)];
     let p = data.playlists.find((x) => x.id === b.id);
-    if (p) Object.assign(p, { title, songs }); else data.playlists.unshift(p = { id: crypto.randomUUID(), title, songs });
+    if (p) Object.assign(p, { title, songs }); else data.playlists.unshift(p = { id: crypto.randomUUID(), title, songs, kind: "", release: null });
+    if (b.kind !== undefined) Object.assign(p, { kind: ["album", "ep", "projekt"].includes(b.kind) ? b.kind : "", release: Number(b.release) > 0 ? Number(b.release) : null });
     await save();
     return { id: p.id };
   },
   async playlist_delete(b) { data.playlists = data.playlists.filter((p) => p.id !== b.id); await save(); },
   async comment_add(b) {
     withVersion(b.version).comments.push({ id: crypto.randomUUID(), version: b.version, name: b.name || "Ich", at: b.at, body: name(b.body, "Bitte schreib etwas."), owner: true });
+    await save();
+  },
+  async comment_done(b) { for (const s of data.songs) for (const c of s.comments) if (c.id === b.id) c.done = !!b.done; await save(); },
+  async marks_save(b) {
+    const v = withVersion(b.version).versions.find((x) => x.id === b.version);
+    v.marks = (Array.isArray(b.marks) ? b.marks : []).slice(0, 30).map((m) => ({ at: Math.max(0, Number(m.at) || 0), label: String(m.label ?? "").trim().slice(0, 30) })).filter((m) => m.label).sort((a, c) => a.at - c.at);
     await save();
   },
   async comment_delete(b) { for (const s of data.songs) s.comments = s.comments.filter((c) => c.id !== b.id); await save(); },
@@ -135,7 +143,8 @@ export async function moveTo(remote, send, step) {
         }
         await remote("version_update", { id: map[s.current], current: true });
         if (s.fav) await remote("song_update", { id: made, fav: true });
-        for (const c of s.comments) await remote("comment_add", { version: map[c.version], name: c.name, at: c.at, body: c.body });
+        for (const c of s.comments) { const r = await remote("comment_add", { version: map[c.version], name: c.name, at: c.at, body: c.body }); if (c.done) await remote("comment_done", { id: r.id, done: true }); }
+        for (const v of s.versions) if (v.marks?.length) await remote("marks_save", { version: map[v.id], marks: v.marks });
       } catch (e) { if (made) await remote("song_delete", { id: made }).catch(() => {}); throw e; } // nichts Halbes oben lassen
       ids[s.id] = made;
       await call("song_delete", { id: s.id });

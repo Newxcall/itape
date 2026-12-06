@@ -1,4 +1,4 @@
-// Abspielen: Warteschlange, Zufall und Wiederholen, Übergänge, gleiche Lautstärke, Sperrbildschirm-Steuerung, Offline-Dateien. Kennt keine Oberfläche.
+// Abspielen: Warteschlange, Zufall und Wiederholen, Tempo, A-B-Schleife, Übergänge, gleiche Lautstärke, Sperrbildschirm-Steuerung, Offline-Dateien. Kennt keine Oberfläche.
 import { full } from "./api.js";
 import * as art from "./art.js";
 import * as offline from "./offline.js";
@@ -24,12 +24,30 @@ const on = (type, fn) => { for (const el of [a1, a2]) el.addEventListener(type, 
 // Auf dem iPhone dürfen Websites die Lautstärke nicht ändern. Dort gibt es keine Übergänge und kein Angleichen.
 const fixed = (() => { const t = new Audio(); t.volume = 0.5; return t.volume !== 0.5; })();
 export const canMix = !fixed;
-export const settings = { norm: store.get("norm", true), fade: store.get("fade", 0) };
+export const settings = { norm: store.get("norm", true), fade: store.get("fade", 0), rate: store.get("rate", 1) };
 export function set(k, v) { settings[k] = v; store.set(k, v); applyVol(); }
 const TARGET = -14; // so laut wie bei großen Musikdiensten; lautere Songs werden leiser, leisere bleiben
 let userVol = store.get("volume", 1);
 const gainOf = (t) => !settings.norm || t?.version.loud === undefined || t.version.loud === null ? 1 : Math.min(1, 10 ** ((TARGET - t.version.loud) / 20));
 function applyVol() { if (!fixed) audio.volume = Math.max(0, Math.min(1, userVol * gainOf(now()) * fadeIn)); }
+// Tempo: schneller oder langsamer, die Tonhöhe bleibt
+const RATES = [0.75, 0.9, 1, 1.1, 1.25, 1.5];
+export const rates = RATES;
+function applyRate() { for (const el of [a1, a2]) { el.preservesPitch = true; el.defaultPlaybackRate = settings.rate; el.playbackRate = settings.rate; } posState(); }
+export function setRate(r) { settings.rate = RATES.includes(r) ? r : 1; store.set("rate", settings.rate); applyRate(); notify(); }
+// A-B-Schleife: eine Stelle immer wieder hören (gilt für den laufenden Song)
+let loop = null, loopT = 0;
+export const getLoop = () => loop && now()?.song.id === loop.song ? loop : null;
+export function setLoop(a, b) {
+  clearInterval(loopT); loopT = 0; loop = null;
+  const t = now();
+  if (t && b > a + 0.5) {
+    loop = { song: t.song.id, a, b };
+    loopT = setInterval(() => { if (getLoop() && audio.currentTime >= loop.b) { audio.currentTime = loop.a; tick(); } }, 40);
+    if (audio.currentTime < a || audio.currentTime > b) seek(a);
+  }
+  notify();
+}
 export const volume = (v) => { if (v !== undefined) { userVol = v; store.set("volume", v); applyVol(); } return userVol; };
 // Findet Song und Version; ohne feste Version gilt immer die aktuelle.
 export function resolve(item) {
@@ -46,7 +64,7 @@ function setSrc(src, at, isBlob) {
   const old = blobUrl;
   blobUrl = isBlob ? src : null;
   wantSeek = at;
-  audio.src = src; applyVol();
+  audio.src = src; applyVol(); applyRate();
   if (old && old !== src) URL.revokeObjectURL(old);
   audio.play().catch((e) => { if (e.name === "NotAllowedError") { state.playing = false; notify(); } });
 }
@@ -56,6 +74,7 @@ async function load(at = 0, fading = false) {
   if (!fading) stopTail();
   const no = ++loadNo, t = now();
   if (!t) return stop();
+  if (loop && loop.song !== t.song.id) setLoop();
   state.playing = true; retried = false; heard = 0;
   const id = t.version.id;
   if (prepared?.id === id) { const p = prepared; prepared = null; setSrc(p.url, at, true); }
@@ -107,7 +126,7 @@ export function setRepeat(m) { state.repeat = m; store.set("repeat", m); prepare
 // Kurz vor dem Ende beginnt der nächste Song leise im zweiten Abspieler, der alte wird leiser.
 function maybeFade() {
   const sec = settings.fade, d = audio.duration, left = d - audio.currentTime;
-  if (fixed || !sec || tail || !state.playing || audio.paused || endOfSong || state.repeat === "one" || !(d > sec * 3) || left > sec) return;
+  if (fixed || !sec || tail || getLoop() || !state.playing || audio.paused || endOfSong || state.repeat === "one" || !(d > sec * 3) || left > sec) return;
   const i = nextIndex();
   if (i < 0 || !resolve(state.queue[i])) return;
   tail = audio; tailBlob = blobUrl; blobUrl = null;
@@ -156,7 +175,7 @@ export function seek(sec) {
 export function addNext(item) { if (state.index < 0) return play([item]); state.queue.splice(state.index + 1, 0, item); prepareNext(); notify(); }
 export function removeAt(i) { if (i === state.index) return; state.queue.splice(i, 1); if (i < state.index) state.index--; prepareNext(); notify(); }
 export function stop() {
-  stopTail(); loadNo++; audio.pause(); audio.removeAttribute("src"); audio.load();
+  stopTail(); loadNo++; audio.pause(); audio.removeAttribute("src"); audio.load(); if (loop) setLoop();
   state.queue = []; state.index = -1; state.playing = false; wantSeek = 0;
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = null;
   notify();
@@ -187,7 +206,7 @@ function session({ song, version }) {
 }
 function posState() {
   const d = audio.duration;
-  if (ms?.setPositionState && Number.isFinite(d) && d > 0) try { ms.setPositionState({ duration: d, position: Math.min(audio.currentTime, d), playbackRate: 1 }); } catch { /* egal */ }
+  if (ms?.setPositionState && Number.isFinite(d) && d > 0) try { ms.setPositionState({ duration: d, position: Math.min(audio.currentTime, d), playbackRate: settings.rate }); } catch { /* egal */ }
 }
 if (ms) for (const [name, fn] of Object.entries({ play: () => audio.paused && toggle(), pause: () => pause(), previoustrack: prev, nexttrack: next, seekto: (e) => seek(e.seekTime) })) {
   try { ms.setActionHandler(name, fn); } catch { /* kennt dieser Browser nicht */ }
@@ -208,6 +227,7 @@ on("pause", () => { if (audio.ended || audio.error) return; state.playing = fals
 on("ended", () => {
   heard = 0;
   if (endOfSong) { endOfSong = false; state.playing = false; if (ms) ms.playbackState = "paused"; return notify(); }
+  if (getLoop()) { audio.currentTime = loop.a; audio.play().catch(() => {}); return; }
   if (state.repeat === "one") { audio.currentTime = 0; audio.play().catch(() => {}); return; }
   if (nextIndex() >= 0) return next();
   state.playing = false; if (ms) ms.playbackState = "paused"; notify();

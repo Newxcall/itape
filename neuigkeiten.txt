@@ -1,3 +1,6 @@
-- Neu: Versionen vergleichen, Songtext, Zufall und Wiederholen im Player
-- Tonart, Tempo und Lautstärke werden beim Hochladen ungefähr erkannt
-- Ausschnitt teilen, Link erst ab einem Termin, Wochenrückblick
+- Neu: Immer die neueste Version oben, ältere zum Aufklappen
+- Lieblingssongs: deine Favoriten und was dir in Discover gefällt
+- Songtext, der mit dem Song mitläuft: einfach beim Hören mittippen
+- A-B-Schleife, Tempo, Abschnitte, Aufgaben aus Kommentaren
+- Abstimmung „Welche Version ist besser?“, Alben mit Release-Datum
+- Papierkorb, ganze Playlists offline, ZIP-Sicherung, QR-Code
