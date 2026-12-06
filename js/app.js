@@ -7,7 +7,7 @@ import * as local from "./local.js";
 import * as push from "./push.js";
 import * as art from "./art.js";
 import * as update from "./update.js";
-import { cover, picture, wave, comments, drawPlayer, openBig, closeBig, setTab, tick, sound, sections, abTap, nextRate, lyrics, parseLyrics, plainLyrics, toLrc } from "./parts.js";
+import { cover, picture, wave, comments, drawPlayer, openBig, closeBig, setTab, tick, sound, sections, abTap, nextRate, lyrics, parseLyrics, plainLyrics, toLrc, hasStamps, retime } from "./parts.js";
 import { Zip, clean } from "./zip.js";
 import * as qr from "./qr.js";
 import { $, $$, html, icon, time, mb, store, toast, menu, form, field, openSheet, closeSheet } from "./util.js";
@@ -370,7 +370,7 @@ const pages = {
       html`${guest?.data.by ? html`<p class="sub" style="margin-top:10px">Von <a href="#/profil/${guest.data.by.slug}">${guest.data.by.name}</a></p>` : ""}<div style="margin-top:22px">${wave(s, v)}<div class="times num"><span>${time(v.duration)}</span></div>${sections(s, v)}
         ${guest ? "" : html`<p style="margin-top:12px"><button class="btn btn-ghost" data-act="marks" data-id="${id}" data-v="${v.id}">${v.marks?.length ? "Abschnitte bearbeiten" : "Abschnitte setzen"}</button></p>`}</div>
       ${s.lyrics ? html`<section class="sec"><div class="sec-head"><h2>Songtext</h2>${parseLyrics(s.lyrics).synced ? html`<span class="sub">läuft mit</span>` : ""}</div>${lyrics(s, v)}
-        ${guest ? "" : html`<p style="margin-top:12px"><button class="btn btn-ghost" data-act="lyr-sync" data-id="${id}">${parseLyrics(s.lyrics).synced ? "Neu synchronisieren" : "Mit dem Song synchronisieren"}</button></p>`}</section>`
+        ${guest ? "" : html`<p class="row-btns" style="margin-top:12px">${hasStamps(s.lyrics) ? "" : html`<button class="btn btn-ghost" data-act="lyr-sync" data-id="${id}">Mit dem Song synchronisieren</button>`}<button class="btn btn-ghost" data-act="lyr-edit" data-id="${id}">Songtext bearbeiten</button></p>`}</section>`
         : guest ? "" : html`<section class="sec"><h2>Songtext</h2><p><button class="btn btn-ghost" data-act="lyr-add" data-id="${id}">Songtext hinzufügen</button></p></section>`}
       ${s.notes ? html`<section class="sec"><h2>Notizen</h2><p class="notes">${s.notes}</p></section>` : ""}
       <section class="sec"><h2>Kommentare</h2>${comments(s, v, !guest)}</section>
@@ -457,15 +457,18 @@ function marksSheet(id, vid) {
   };
 }
 // Songtext synchronisieren: Song läuft von vorn, bei jeder neuen Zeile tippen
-function syncLyrics(id) {
-  const s = song(id), lines = plainLyrics(s?.lyrics ?? "").split("\n").filter((l) => l.trim()), times = [];
+function syncLyrics(id, from = 0) {
+  const s = song(id), all = parseLyrics(s?.lyrics ?? "").lines.filter((l) => l.text.trim()), lines = all.map((l) => l.text);
   if (!lines.length) return;
+  // Zeilen vor „from“ behalten ihre Zeit; fehlt dort eine, geht es ab der ersten Lücke los
+  const keep = all.slice(0, from).findIndex((l) => l.at === null); if (keep >= 0) from = keep;
+  const times = all.slice(0, from).map((l) => l.at), start = from ? Math.max(0, (all[from]?.at ?? times.at(-1)) - 3) : 0, base = from;
   const v = currentOf(s);
-  P.play([{ song: id, version: v.id }], 0, 0);
-  const el = openSheet(html`<div class="stack sync"><h2>Songtext synchronisieren</h2><p class="muted">Der Song läuft von vorn. Tippe auf den großen Knopf, sobald die angezeigte Zeile beginnt.</p>
+  P.play([{ song: id, version: v.id }], 0, start);
+  const el = openSheet(html`<div class="stack sync"><h2>Songtext synchronisieren</h2><p class="muted">${from ? `Der Song läuft ab ${time(start)}. Die Zeilen davor behalten ihre Zeit.` : "Der Song läuft von vorn."} Tippe auf den großen Knopf, sobald die angezeigte Zeile beginnt.</p>
     <p class="small muted num" data-k></p><p class="next-line" data-n></p><p class="small muted" data-after></p>
     <button class="btn btn-main big-tap" data-do="tap">Zeile beginnt jetzt</button>
-    <div class="row-btns"><button class="btn btn-ghost" data-do="undo">Eine Zeile zurück</button><button class="btn btn-ghost" data-do="restart">Von vorn</button><button class="btn btn-ghost" data-do="save">Speichern</button></div></div>`);
+    <div class="row-btns"><button class="btn btn-ghost" data-do="undo">Eine Zeile zurück</button><button class="btn btn-ghost" data-do="restart">${from ? "Ab hier neu" : "Von vorn"}</button><button class="btn btn-ghost" data-do="save">Speichern</button><button class="btn btn-ghost" data-do="stop">Abbrechen</button></div></div>`);
   const draw = () => {
     const i = times.length;
     $("[data-k]", el).textContent = `Zeile ${Math.min(i + 1, lines.length)} von ${lines.length}`;
@@ -480,14 +483,50 @@ function syncLyrics(id) {
     if (!d) return;
     if (d === "tap" && times.length < lines.length) times.push(Math.max(0, P.position() - 0.2)); // Reaktionszeit
     if (d === "undo" && times.length) { times.pop(); P.seek(Math.max(0, (times.at(-1) ?? 0) - 1)); }
-    if (d === "restart") { times.length = 0; P.seek(0); }
+    if (d === "restart") { times.length = base; P.seek(start); }
+    if (d === "stop") return closeSheet();
     if (d === "save") {
-      if (!times.length) return toast("Tippe zuerst bei den Zeilen auf den Knopf.");
+      if (times.length <= base) return toast("Tippe zuerst bei den Zeilen auf den Knopf.");
       el.onclick = null;
-      try { await act("song_update", { id, lyrics: toLrc(lines, times) }); closeSheet(); toast(times.length < lines.length ? "Gespeichert. Die übrigen Zeilen haben noch keine Zeit." : "Der Songtext läuft jetzt mit dem Song mit."); } catch (x) { toast(x.message); }
+      // Zeilen nach der neu getippten Stelle behalten ihre alte Zeit, wenn sie danach liegt
+      const out = lines.map((_, i) => i < times.length ? times[i] : all[i].at !== null && all[i].at > times.at(-1) ? all[i].at : null);
+      try { await act("song_update", { id, lyrics: toLrc(lines, out) }); closeSheet(); toast(out.every((t) => t !== null) ? "Der Songtext läuft jetzt mit dem Song mit." : "Gespeichert. Einige Zeilen haben noch keine Zeit."); } catch (x) { toast(x.message); }
       return;
     }
     draw();
+  };
+}
+// Songtext bearbeiten: jede Zeile mit ihrer Zeit, anhören, verschieben, ab einer Zeile neu tippen, Text ändern
+function lyricsEditor(id) {
+  const s = song(id);
+  if (!s?.lyrics) return;
+  const all = parseLyrics(s.lyrics).lines.filter((l) => l.text.trim()), lines = all.map((l) => l.text), times = all.map((l) => l.at);
+  let dirty = false;
+  const row = (i) => html`<li data-li="${i}"><button class="num" data-play="${i}" ${times[i] === null ? "disabled" : ""} aria-label="Ab hier anhören">${times[i] === null ? "–:––" : time(times[i]) + "." + Math.floor((times[i] % 1) * 10)}</button><span class="txt">${lines[i]}</span>
+    <span class="nudge"><button class="icon" data-n="${i}" data-d="-0.25" ${times[i] === null ? "disabled" : ""} aria-label="Früher">−</button><button class="icon" data-n="${i}" data-d="0.25" ${times[i] === null ? "disabled" : ""} aria-label="Später">+</button></span><button class="btn btn-ghost small" data-from="${i}">Ab hier</button></li>`;
+  const el = openSheet(html`<div class="stack lyr-edit"><h2>Songtext bearbeiten</h2><p class="muted">Tippe auf eine Zeit, um dort hinzuhören. Mit − und + kommt eine Zeile eine Viertelsekunde früher oder später. „Ab hier“ tippt die Zeilen ab dieser Stelle neu, alles davor bleibt.</p>
+    <ul class="lyrlist">${lines.map((_, i) => row(i))}</ul>
+    <div class="row-btns"><button class="btn btn-main" data-do="save">Fertig</button><button class="btn btn-ghost" data-do="text">Text ändern</button><button class="btn btn-ghost" data-do="all">Alles neu synchronisieren</button>${hasStamps(s.lyrics) ? html`<button class="btn btn-ghost" data-do="clear">Zeiten löschen</button>` : ""}</div></div>`);
+  const v = currentOf(s), store = async () => { if (dirty) await act("song_update", { id, lyrics: toLrc(lines, times) }); dirty = false; };
+  el.onchange = null;
+  el.onclick = async (e) => {
+    const t = e.target.closest("button");
+    if (!t) return;
+    try {
+      if (t.dataset.play) { const at = times[+t.dataset.play]; P.now()?.song.id === id ? P.seek(at) : P.play([{ song: id, version: v.id }], 0, at); return; }
+      if (t.dataset.n) {
+        const i = +t.dataset.n; times[i] = Math.max(0, Math.round((times[i] + +t.dataset.d) * 100) / 100); dirty = true;
+        $(`[data-li="${i}"]`, el).outerHTML = row(i);
+        if (P.now()?.song.id === id) P.seek(Math.max(0, times[i] - 1)); else P.play([{ song: id, version: v.id }], 0, Math.max(0, times[i] - 1));
+        return;
+      }
+      if (t.dataset.from) { await store(); return syncLyrics(id, +t.dataset.from); }
+      const d = t.dataset.do;
+      if (d === "save") { await store(); closeSheet(); toast("Gespeichert."); }
+      if (d === "all") { await store(); syncLyrics(id); }
+      if (d === "clear") form("Zeiten löschen?", html`<p class="muted">Der Text bleibt, er läuft dann nur nicht mehr mit dem Song mit.</p>`, "Zeiten löschen", () => act("song_update", { id, lyrics: lines.join("\n") }), true);
+      if (d === "text") { await store(); form("Text ändern", html`<label class="field"><span>Songtext</span><textarea name="lyrics" rows="12" required>${lines.join("\n")}</textarea></label><p class="small muted">Gleiche Zeilen behalten ihre Zeit. Neue oder geänderte Zeilen kannst du danach mit „Ab hier“ synchronisieren.</p>`, "Speichern", async (f) => { await act("song_update", { id, lyrics: retime(toLrc(lines, times), f.get("lyrics")) }); setTimeout(() => lyricsEditor(id), 300); }); }
+    } catch (x) { toast(x.message); }
   };
 }
 // Abstimmung: zwei Versionen, A und B
@@ -796,6 +835,7 @@ const actions = {
   marks: (d) => marksSheet(d.id, d.v),
   "lyr-add": (d) => { const s = song(d.id); form("Songtext hinzufügen", html`<label class="field"><span>Songtext (sehen alle, die den Song hören)</span><textarea name="lyrics" rows="10" required></textarea></label><p class="small muted">Eine Zeile pro Zeile. Danach kannst du ihn mit dem Song synchronisieren. Texte mit Zeitangaben wie [0:12] laufen sofort mit.</p>`, "Speichern", async (f) => { await act("song_update", { id: s.id, lyrics: f.get("lyrics") }); if (!parseLyrics(f.get("lyrics")).synced) setTimeout(() => syncLyrics(s.id), 300); }); },
   "lyr-sync": (d) => syncLyrics(d.id),
+  "lyr-edit": (d) => lyricsEditor(d.id),
   "trash-back": (d) => tryAct("trash_restore", { id: d.id }, "Der Song ist wieder da."),
   "trash-del": (d) => form(`„${d.t}“ endgültig löschen?`, html`<p class="muted">Das lässt sich nicht rückgängig machen.</p>`, "Endgültig löschen", () => act("trash_delete", { id: d.id }), true),
   "trash-empty": () => form("Papierkorb leeren?", html`<p class="muted">Alle Songs darin werden endgültig gelöscht.</p>`, "Endgültig löschen", () => act("trash_delete", {}), true),
@@ -963,6 +1003,7 @@ const actions = {
       { label: "Zu Playlist hinzufügen", run: () => addTo(s) },
       ...inList,
       { label: "Angaben bearbeiten", run: () => edit(s) },
+      s.lyrics ? { label: "Songtext bearbeiten", run: () => lyricsEditor(s.id) } : { label: "Songtext hinzufügen", run: () => actions["lyr-add"]({ id: s.id }) },
       { label: "Song löschen", bad: true, run: () => lib.plan?.local
         ? form(`„${s.title}“ löschen?`, html`<p class="muted">Alle Versionen und Kommentare werden endgültig gelöscht.</p>`, "Endgültig löschen", async () => { await act("song_delete", { id: s.id }); if (location.hash.includes(s.id)) location.hash = "#/"; }, true)
         : form(`„${s.title}“ löschen?`, html`<p class="muted">Der Song kommt in den Papierkorb. Dort kannst du ihn 30 Tage lang wiederherstellen. Teilen-Links werden sofort gelöscht.</p>`, "In den Papierkorb", async () => { await act("song_delete", { id: s.id }); if (location.hash.includes(s.id)) location.hash = "#/"; toast("Liegt im Papierkorb."); }, true) },
@@ -1095,10 +1136,10 @@ function pickOthers(id) {
   };
   load();
 }
-const edit = (s) => form("Angaben bearbeiten", html`${field("Titel", "title", s.title)}${field("Künstler", "artist", s.artist)}<label class="field"><span>Songtext (sehen alle, die den Song hören)</span><textarea name="lyrics" rows="6">${s.lyrics ?? ""}</textarea></label><label class="field"><span>Notizen (siehst nur du)</span><textarea name="notes">${s.notes}</textarea></label>
+const edit = (s) => form("Angaben bearbeiten", html`${field("Titel", "title", s.title)}${field("Künstler", "artist", s.artist)}<label class="field"><span>Songtext (sehen alle, die den Song hören)</span><textarea name="lyrics" rows="6">${plainLyrics(s.lyrics ?? "")}</textarea></label><label class="field"><span>Notizen (siehst nur du)</span><textarea name="notes">${s.notes}</textarea></label>
   <label class="field"><span>Neues Bild</span><input name="cover" type="file" accept="image/*"></label><div class="field"><span>Oder ein Farbverlauf</span>${up.swatches()}</div>${api.loggedIn() ? tagField(s.tag) : ""}`, "Speichern", async (f) => {
   const file = f.get("cover"), pic = file?.size ? await up.coverJpg(file) : f.get("art") !== null ? await art.blob(+f.get("art")) : null, cover = pic ? await api.upload("cover", pic, "jpg") : undefined;
-  await act("song_update", { id: s.id, title: f.get("title"), artist: f.get("artist"), notes: f.get("notes"), lyrics: f.get("lyrics"), cover, tag: f.get("tag") ?? undefined });
+  await act("song_update", { id: s.id, title: f.get("title"), artist: f.get("artist"), notes: f.get("notes"), lyrics: f.get("lyrics") === plainLyrics(s.lyrics ?? "") ? s.lyrics ?? "" : retime(s.lyrics, f.get("lyrics")), cover, tag: f.get("tag") ?? undefined });
 });
 
 // ---------- Ereignisse ----------

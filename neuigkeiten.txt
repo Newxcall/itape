@@ -1,4 +1,5 @@
-- Neu: Songtext läuft im großen Player Zeile für Zeile unter dem Cover mit
+- Neu: Songtext bearbeiten – Zeilen verschieben, ab einer Zeile neu tippen, Text ändern
+- Songtext läuft im großen Player Zeile für Zeile unter dem Cover mit
 - Die Schallplatte ist wieder rund
 - Lieblingssongs-Kachel mit den Covern deiner Lieblingssongs
 - Immer die neueste Version oben, ältere zum Aufklappen

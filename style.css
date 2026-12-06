@@ -282,3 +282,11 @@ h2 + .swatches { margin-top: 16px; }
 .karaoke .lyrics.synced::-webkit-scrollbar { display: none; }
 .karaoke .lyrics.synced button { font-size: 20px; font-weight: 600; padding: 5px 0; color: var(--dim); }
 .karaoke .lyrics.synced button.on { color: var(--fg); font-size: 24px; font-weight: 700; }
+
+/* Songtext bearbeiten */
+.kara-edit { display: block; margin: 6px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); } .kara-edit:hover { color: var(--fg); }
+.lyrlist { list-style: none; padding: 0; margin: 0; max-height: 52dvh; overflow-y: auto; }
+.lyrlist li { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); }
+.lyrlist .num { min-width: 58px; text-align: left; color: var(--muted); font-size: 13px; } .lyrlist .num:not(:disabled):hover { color: var(--fg); }
+.lyrlist .txt { flex: 1; min-width: 0; overflow-wrap: anywhere; } .lyrlist .nudge { display: flex; } .lyrlist .nudge .icon { width: 32px; height: 32px; font-size: 18px; }
+.lyrlist .btn.small { padding: 6px 10px; font-size: 13px; min-height: 0; }

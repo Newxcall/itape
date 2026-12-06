@@ -53,7 +53,16 @@ export function lyrics(song, v) {
   return html`<div class="lyrics synced" data-song="${song.id}" data-v="${v.id}">${p.lines.map((l) => l.at === null ? html`<p>${l.text}</p>` : html`<p><button data-act="mark" data-song="${song.id}" data-v="${v.id}" data-at="${l.at}">${l.text || "♪"}</button></p>`)}</div>`;
 }
 const stamp = (s) => { const m = Math.floor(s / 60), r = s - m * 60; return `[${String(m).padStart(2, "0")}:${r.toFixed(2).padStart(5, "0")}]`; };
-export const toLrc = (lines, times) => lines.map((l, i) => (times[i] === undefined ? "" : stamp(times[i]) + " ") + l).join("\n");
+export const toLrc = (lines, times) => lines.map((l, i) => (times[i] == null ? "" : stamp(times[i]) + " ") + l).join("\n");
+export const hasStamps = (t = "") => parseLyrics(t).lines.some((l) => l.at !== null);
+// Neuer Text, alte Zeiten: gleiche Zeilen behalten ihre Zeit (der Reihe nach gesucht), neue Zeilen haben noch keine
+export function retime(old = "", text = "") {
+  if (hasStamps(text) || !hasStamps(old)) return text;
+  const prev = parseLyrics(old).lines, lines = text.split(/\r?\n/).filter((l) => l.trim()), times = [];
+  let k = 0;
+  for (const l of lines) { const j = prev.findIndex((p, i) => i >= k && p.text.trim() === l.trim()); if (j >= 0) { times.push(prev[j].at); k = j + 1; } else times.push(null); }
+  return toLrc(lines, times);
+}
 
 // Tonart und Tempo, wenn bekannt
 export const sound = (v) => [v.tone, v.bpm ? Math.round(v.bpm) + " BPM" : ""].filter(Boolean).join(" · ");
@@ -128,8 +137,10 @@ function drawBig() {
   if (big.dataset.kara !== kara) {
     big.dataset.kara = kara;
     const p = parseLyrics(song.lyrics), own = !song.link && !song.team;
-    $(".karaoke", big).innerHTML = p.synced ? lyrics(song, v)
-      : song.lyrics && own ? html`<p class="small muted">Der Songtext läuft noch nicht mit.</p><button class="btn btn-ghost" data-act="lyr-sync" data-id="${song.id}">Jetzt synchronisieren</button>` : "";
+    $(".karaoke", big).innerHTML = p.synced ? html`${lyrics(song, v)}${own ? html`<button class="kara-edit" data-act="lyr-edit" data-id="${song.id}">Songtext bearbeiten</button>` : ""}`
+      : song.lyrics && own ? (hasStamps(song.lyrics)
+        ? html`<p class="small muted">Der Songtext läuft erst bei einigen Zeilen mit.</p><button class="btn btn-ghost" data-act="lyr-edit" data-id="${song.id}">Weiter synchronisieren</button>`
+        : html`<p class="small muted">Der Songtext läuft noch nicht mit.</p><button class="btn btn-ghost" data-act="lyr-sync" data-id="${song.id}">Jetzt synchronisieren</button>`) : "";
     $(".karaoke", big).classList.toggle("on", p.synced);
   }
   if (tab === "text" && !song.lyrics) tab = "queue";
@@ -140,7 +151,7 @@ function drawBig() {
       <div class="controls" style="margin-top:6px"><button class="icon mode ${P.state.shuffle ? "lit" : ""}" data-act="mode-shuffle" aria-pressed="${P.state.shuffle}" aria-label="Zufällig" title="Zufällig">${icon("shuffle")}</button><button class="icon" data-act="prev" aria-label="Zurück">${icon("prev")}</button><button class="icon play" data-act="toggle"></button><button class="icon" data-act="next" aria-label="Weiter">${icon("next")}</button><button class="icon mode ${r !== "off" ? "lit" : ""}" data-act="mode-repeat" aria-label="${REPEAT[r]}" title="${REPEAT[r]}">${icon(r === "one" ? "repeat1" : "repeat")}</button></div>${tools()}</div>
     <div><div class="seg" role="tablist"><button role="tab" data-act="tab" data-tab="queue" aria-selected="${tab === "queue"}">Als Nächstes</button>
         <button role="tab" data-act="tab" data-tab="talk" aria-selected="${tab === "talk"}">Kommentare</button>${song.lyrics ? html`<button role="tab" data-act="tab" data-tab="text" aria-selected="${tab === "text"}">Songtext</button>` : ""}</div>
-      <div style="padding-top:12px">${tab === "text" ? lyrics(song, v) : tab === "talk" ? comments(song, v, !song.link && !song.team) : up.length
+      <div style="padding-top:12px">${tab === "text" ? html`${lyrics(song, v)}${!song.link && !song.team ? html`<p style="margin-top:14px"><button class="btn btn-ghost" data-act="lyr-edit" data-id="${song.id}">Songtext bearbeiten</button></p>` : ""}` : tab === "talk" ? comments(song, v, !song.link && !song.team) : up.length
         ? html`<ul class="rows" style="border:0">${up.map((i, n) => { const r = P.resolve(i); return r && html`<li class="row"><button class="open" data-act="jump" data-i="${P.state.index + 1 + n}">${cover(r.song)}<span style="min-width:0"><b class="cut">${r.song.title}</b><span class="sub cut">${r.song.artist}</span></span></button>
             <button class="icon" data-act="unqueue" data-i="${P.state.index + 1 + n}" aria-label="${r.song.title} aus der Warteschlange nehmen">${icon("x")}</button></li>`; })}</ul>`
         : html`<p class="muted">Danach kommt nichts mehr.</p>`}</div></div>`;
