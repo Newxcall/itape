@@ -264,7 +264,7 @@ const pages = {
     const l = newest();
     return html`<div class="page home"><h1 class="sr">Bibliothek</h1>${tabs("library")}${promo()}
       ${projects().length ? html`<section><h2>Projekte</h2><ul class="tiles">${projects().map((p) => html`<li><a href="#/playlist/${p.id}">${cover(p.songs.map(lookup).find(Boolean))}<b class="cut">${p.title}</b><span class="sub cut">${[KIND[p.kind], p.release ? relText(p.release) : count(p.songs.length)].join(" · ")}</span></a></li>`)}</ul></section>` : ""}
-      ${lib.songs.length || lib.liked?.length || lib.playlists.some((p) => !KIND[p.kind]) ? html`<section><h2>Playlists</h2><ul class="tiles">${lib.songs.length || lib.liked?.length ? html`<li><a href="#/likes"><span class="cover likes">${icon("heart")}</span><b class="cut">Lieblingssongs</b><span class="sub cut">${count(favCount())}</span></a></li>` : ""}${lib.playlists.filter((p) => !KIND[p.kind]).map((p) => html`<li><a href="#/playlist/${p.id}">${cover(p.songs.map(lookup).find(Boolean))}<b class="cut">${p.title}</b><span class="sub cut">${count(p.songs.length)}</span></a></li>`)}</ul></section>` : ""}
+      ${lib.songs.length || lib.liked?.length || lib.playlists.some((p) => !KIND[p.kind]) ? html`<section><h2>Playlists</h2><ul class="tiles">${lib.songs.length || lib.liked?.length ? likesTile() : ""}${lib.playlists.filter((p) => !KIND[p.kind]).map((p) => html`<li><a href="#/playlist/${p.id}">${cover(p.songs.map(lookup).find(Boolean))}<b class="cut">${p.title}</b><span class="sub cut">${count(p.songs.length)}</span></a></li>`)}</ul></section>` : ""}
       ${lib.saved?.length ? html`<section><h2>Geteilt</h2><ul class="tiles">${lib.saved.map(savedTile)}</ul></section>` : ""}
       ${l.length ? html`<section><div class="sec-head"><h2>Songs</h2><div>${shuffleBtn("new")}${playBtn(l[0].id, "new")}</div></div><ul class="rows">${l.slice(0, HOME).map((s) => row(s, "new"))}</ul>
         ${l.length > HOME ? html`<a class="wide" href="#/songs">Alle ${l.length} Songs</a>` : ""}</section>` : ""}</div>`;
@@ -406,6 +406,13 @@ const pages = {
 // ---------- 2.2: Projekte, Versionen, Abschnitte, Abstimmung, Sicherung ----------
 const KIND = { album: "Album", ep: "EP", projekt: "Projekt" };
 const projects = () => lib.playlists.filter((p) => KIND[p.kind]).sort((a, b) => (a.release ?? Infinity) - (b.release ?? Infinity));
+// Kachel „Lieblingssongs“: die Cover der ersten Lieblingssongs, ein kleines Herz darauf. Leer: pinke Fläche mit Herz.
+function likesTile() {
+  const l = [...lib.songs.filter((s) => s.fav), ...(lib.liked ?? [])], pics = l.slice(0, 4).map(picture), n = l.length;
+  const art = !n ? html`<span class="cover likes empty">${icon("heart")}</span>`
+    : html`<span class="cover likes ${pics.length >= 4 ? "four" : ""}">${(pics.length >= 4 ? pics : pics.slice(0, 1)).map((p) => html`<img src="${p}" alt="" loading="lazy">`)}<i class="badge">${icon("heart")}</i></span>`;
+  return html`<li><a href="#/likes">${art}<b class="cut">Lieblingssongs</b><span class="sub cut">${n ? count(n) : "Noch leer"}</span></a></li>`;
+}
 const favCount = () => lib.songs.filter((s) => s.fav).length + (lib.liked?.length ?? 0);
 const offList = (id) => api.loggedIn() && store.get("offlists", []).includes(id);
 function relText(ms) {

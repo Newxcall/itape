@@ -123,7 +123,10 @@ html[data-theme="light"] .err { color: #c62828; }
 .row > .icon { color: var(--fg); } .row > .icon svg { width: 19px; }
 .row.off { opacity: .45; }
 .chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 0 24px; } .chips button { flex: none; min-height: 36px; padding: 0 14px; border-radius: 999px; background: var(--surface); color: var(--muted); font-weight: 600; font-size: 13.5px; } .chips [aria-pressed=true] { background: var(--fg); color: var(--bg); }
-.cover.likes { display: grid; place-items: center; background: var(--surface); color: var(--fg); } .cover.likes svg { width: 34%; height: 34%; }
+.cover.likes.empty { background: var(--pink); color: var(--on-pink); } .cover.likes.empty svg { inset: 33%; width: 34%; height: 34%; }
+.cover.likes.four { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; } .cover.likes.four img { min-height: 0; }
+.cover.likes .badge { position: absolute; left: 8px; bottom: 8px; width: 30px; height: 30px; border-radius: 50%; background: var(--pink); color: var(--on-pink); display: grid; place-items: center; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.cover.likes .badge svg { position: static; width: 15px; height: 15px; }
 .nums.six { grid-template-columns: repeat(3, minmax(0, 1fr)); } @media (max-width: 640px) { .nums.six { grid-template-columns: 1fr 1fr; } }
 li.who .btn { min-height: 36px; padding: 0 12px; } .picks { min-height: 40vh; align-content: start; }
 @media (hover: hover) { .row:hover { background: var(--surface); } }

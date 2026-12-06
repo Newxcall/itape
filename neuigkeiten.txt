@@ -1,4 +1,5 @@
-- Neu: Immer die neueste Version oben, ältere zum Aufklappen
+- Neu: Lieblingssongs-Kachel mit den Covern deiner Lieblingssongs
+- Immer die neueste Version oben, ältere zum Aufklappen
 - Lieblingssongs: deine Favoriten und was dir in Discover gefällt
 - Songtext, der mit dem Song mitläuft: einfach beim Hören mittippen
 - A-B-Schleife, Tempo, Abschnitte, Aufgaben aus Kommentaren
