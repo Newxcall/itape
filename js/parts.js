@@ -120,8 +120,17 @@ function drawBig() {
   if (big.dataset.art !== art || !$(".rest", big)) {
     big.innerHTML = html`<div class="in"><div class="bar-top"><button class="icon" data-act="small" aria-label="Player schließen">${icon("close")}</button>
       ${html`<div><button class="icon" data-act="timer" aria-label="Schlaf-Timer" title="Schlaf-Timer">${icon("moon")}</button>${song.link || song.team ? "" : html`<button class="icon" data-act="share" data-kind="song" data-id="${song.id}" aria-label="Song senden">${icon("share")}</button>`}<button class="icon" data-act="menu" data-id="${song.id}" aria-label="Mehr">${icon("more")}</button></div>`}</div>
-      <div class="big ${big.dataset.art && big.dataset.art !== art && !big.classList.contains("morph") ? "swap" : ""}"><span class="disc" aria-hidden="true"></span>${cover(song, true)}</div><div class="rest"></div></div>`;
-    big.dataset.art = art;
+      <div class="left"><div class="big ${big.dataset.art && big.dataset.art !== art && !big.classList.contains("morph") ? "swap" : ""}"><span class="disc" aria-hidden="true"></span>${cover(song, true)}</div><div class="karaoke"></div></div><div class="rest"></div></div>`;
+    big.dataset.art = art; big.dataset.kara = "";
+  }
+  // Unter dem Cover: Songtext Zeile für Zeile, passend zur Stelle im Song
+  const kara = [song.id, v.id, song.lyrics ?? ""].join("|");
+  if (big.dataset.kara !== kara) {
+    big.dataset.kara = kara;
+    const p = parseLyrics(song.lyrics), own = !song.link && !song.team;
+    $(".karaoke", big).innerHTML = p.synced ? lyrics(song, v)
+      : song.lyrics && own ? html`<p class="small muted">Der Songtext läuft noch nicht mit.</p><button class="btn btn-ghost" data-act="lyr-sync" data-id="${song.id}">Jetzt synchronisieren</button>` : "";
+    $(".karaoke", big).classList.toggle("on", p.synced);
   }
   if (tab === "text" && !song.lyrics) tab = "queue";
   const r = P.state.repeat, vers = song.versions.length > 1 && !song.link && !song.team ? [...song.versions].reverse() : [];
@@ -157,7 +166,8 @@ export function tick() {
     let cur = -1;
     if (on) ls.forEach((b, i) => { if (+b.dataset.at <= pos + 0.15) cur = i; });
     ls.forEach((b, i) => b.classList.toggle("on", i === cur));
-    if (on && cur >= 0 && box.dataset.cur !== String(cur)) { box.dataset.cur = cur; if (big.contains(box)) ls[cur].scrollIntoView({ block: "center", behavior: calm.matches ? "instant" : "smooth" }); }
+    // Nur die Anzeige unter dem Cover rollt mit, die Seite selbst bleibt stehen
+    if (on && cur >= 0 && box.dataset.cur !== String(cur)) { box.dataset.cur = cur; if (box.closest(".karaoke")) box.scrollTo({ top: ls[cur].offsetTop - box.clientHeight / 2 + ls[cur].offsetHeight / 2, behavior: calm.matches ? "instant" : "smooth" }); }
   }
   mini.style.setProperty("--p", pc + "%");
   for (const f of $$(".talk")) { const i = $("[name=body]", f); if (i) i.placeholder = "Kommentar bei " + time(t?.version.id === f.dataset.version ? pos : 0); }

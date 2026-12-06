@@ -234,7 +234,8 @@ html[data-theme="light"] .menu .bad { color: #c62828; }
   .mini .what { flex: 0 1 220px; } .mini .only-wide { display: grid; } .mini .run { display: none; }
   .mini .mid { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; color: var(--muted); font-size: 12.5px; padding: 0 8px; } .mini .wave { height: 32px; margin: 0; } .mini .wave i { display: none; }
   .mini .vol { display: block; width: 76px; accent-color: var(--fg); }
-  .player .in { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: max(110px, 10vw); } .player .bar-top { grid-column: 1 / -1; } .player .big { width: min(100%, 72dvh); margin: 0; grid-row: 2 / span 2; }
+  .player .in { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: max(110px, 10vw); } .player .bar-top { grid-column: 1 / -1; } .player .big { width: min(100%, 72dvh); margin: 0; }
+  .player .left { grid-row: 2 / span 2; align-self: start; position: sticky; top: calc(var(--top) + 8px); }
 }
 @media (max-width: 899px) { .mini .mid { display: none; } }
 @media (prefers-reduced-motion: no-preference) {
@@ -272,3 +273,12 @@ h2 + .swatches { margin-top: 16px; }
 .lyrics.synced { white-space: normal; } .lyrics.synced p { margin: 0; } .lyrics.synced button { display: block; width: 100%; text-align: left; padding: 6px 0; font-size: 17px; line-height: 1.45; color: var(--muted); transition: color .2s; }
 .lyrics.synced button.on { color: var(--fg); font-weight: 600; } .lyrics.synced button:hover { color: var(--fg); }
 .sync .next-line { font-size: 22px; font-weight: 700; min-height: 2.6em; margin: 4px 0; } .sync .big-tap { min-height: 64px; font-size: 17px; width: 100%; }
+
+/* Songtext unter dem Cover: Zeile für Zeile */
+.player .big { aspect-ratio: 1; } .disc { aspect-ratio: 1; }
+.karaoke { width: min(84vw, 54dvh); margin: 16px auto 0; } .karaoke:empty { display: none; } .karaoke > .btn { margin-top: 8px; }
+@media (min-width: 900px) { .karaoke { width: min(100%, 72dvh); margin: 26px 0 0; } }
+.karaoke .lyrics.synced { position: relative; height: 12.6em; overflow-y: auto; scrollbar-width: none; padding: 5em 0; font-size: 16px; -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); }
+.karaoke .lyrics.synced::-webkit-scrollbar { display: none; }
+.karaoke .lyrics.synced button { font-size: 20px; font-weight: 600; padding: 5px 0; color: var(--dim); }
+.karaoke .lyrics.synced button.on { color: var(--fg); font-size: 24px; font-weight: 700; }

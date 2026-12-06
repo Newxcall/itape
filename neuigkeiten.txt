@@ -1,4 +1,6 @@
-- Neu: Lieblingssongs-Kachel mit den Covern deiner Lieblingssongs
+- Neu: Songtext läuft im großen Player Zeile für Zeile unter dem Cover mit
+- Die Schallplatte ist wieder rund
+- Lieblingssongs-Kachel mit den Covern deiner Lieblingssongs
 - Immer die neueste Version oben, ältere zum Aufklappen
 - Lieblingssongs: deine Favoriten und was dir in Discover gefällt
 - Songtext, der mit dem Song mitläuft: einfach beim Hören mittippen
