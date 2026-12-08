@@ -13,10 +13,38 @@ export const state = { queue: [], index: -1, playing: false, shuffle: store.get(
 let order = null; // Reihenfolge vor dem Mischen
 let lookup = () => null, refresh = async () => {}, notify = () => {}, tick = () => {};
 let heard = 0, lastAt = 0, listened = () => {}; // gehörte Sekunden des laufenden Songs
+let curve = null, report = () => {}; // Hörkurve des laufenden Durchgangs: Sekunden je Hundertstel des Songs
 let timer = 0, timerAt = 0, endOfSong = false; // Schlaf-Timer
 let loadNo = 0, blobUrl = null, prepared = null, retried = false, wantSeek = 0;
 
-export function setup(o) { ({ lookup, refresh, notify, tick, listened } = o); }
+export function setup(o) { ({ lookup, refresh, notify, tick, listened } = o); report = o.report ?? report; }
+
+// ---------- Hörkurve ----------
+// Je Durchgang 100 Abschnitte: gehört (mindestens die Hälfte), mehrmals gehört (zurückgespult) oder nicht (übersprungen).
+function curveAdd(pos, step) {
+  const t = now(), d = audio.duration;
+  if (!t || !Number.isFinite(d) || d < 5) return;
+  if (curve?.key !== t.version.id) { curveSend(); curve = { key: t.version.id, t, d, sec: new Float32Array(100), session: crypto.randomUUID(), sent: "", last: 0 }; }
+  for (let a = Math.max(0, pos - step), b = Math.min(pos, d); a < b;) {
+    const i = Math.min(99, Math.floor((a / d) * 100)), edge = Math.min(b, ((i + 1) * d) / 100);
+    if (edge <= a) break;
+    curve.sec[i] += edge - a; a = edge;
+  }
+  curve.last = pos;
+}
+export function curveSend(done = false) {
+  const c = curve;
+  if (!c) return;
+  if (done) { curve = null; c.last = c.d; }
+  const len = c.d / 100, total = c.sec.reduce((x, y) => x + y, 0);
+  if (total < 5) return;
+  const cells = Array.from(c.sec, (s) => (s >= 1.6 * len ? 2 : s >= 0.5 * len ? 1 : 0)).join(""), end = Math.min(1, c.last / c.d), sig = cells + end.toFixed(2) + done;
+  if (sig === c.sent) return;
+  c.sent = sig;
+  report({ song: c.t.song, version: c.t.version, session: c.session, cells, end, done });
+}
+addEventListener("pagehide", () => curveSend());
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") curveSend(); });
 // Nur für Ereignisse des Abspielers, der gerade zählt (nicht für den, der noch ausklingt)
 const on = (type, fn) => { for (const el of [a1, a2]) el.addEventListener(type, (e) => { if (e.target === audio) fn(e); }); };
 
@@ -219,13 +247,14 @@ on("timeupdate", () => {
     heard += step;
     if (heard >= Math.min(8, (duration() || 16) / 2)) { heard = -1; listened(t); }
   }
+  if (t && step > 0 && step < 3) curveAdd(audio.currentTime, step);
   maybeFade(); tick();
 });
 on("seeked", () => { posState(); tick(); });
 on("playing", () => { retried = false; state.playing = true; if (ms) ms.playbackState = "playing"; posState(); notify(); });
-on("pause", () => { if (audio.ended || audio.error) return; state.playing = false; if (ms) ms.playbackState = "paused"; notify(); });
+on("pause", () => { if (audio.ended || audio.error) return; curveSend(); state.playing = false; if (ms) ms.playbackState = "paused"; notify(); });
 on("ended", () => {
-  heard = 0;
+  heard = 0; if (curve?.key === now()?.version.id) curveSend(true);
   if (endOfSong) { endOfSong = false; state.playing = false; if (ms) ms.playbackState = "paused"; return notify(); }
   if (getLoop()) { audio.currentTime = loop.a; audio.play().catch(() => {}); return; }
   if (state.repeat === "one") { audio.currentTime = 0; audio.play().catch(() => {}); return; }

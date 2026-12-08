@@ -68,7 +68,9 @@ export async function call(action, body = {}, open = false) {
     headers.Authorization = "Bearer " + session.access;
   }
   let r;
-  try { r = await fetch(URL_ + "/functions/v1/tapes", { method: "POST", headers, body: JSON.stringify({ action, ...body }) }); }
+  const data = JSON.stringify({ action, ...body });
+  // keepalive: kleine Meldungen (z. B. Hörkurve) kommen auch an, wenn die Seite gerade geschlossen wird
+  try { r = await fetch(URL_ + "/functions/v1/tapes", { method: "POST", headers, body: data, keepalive: data.length < 60000 }); }
   catch { throw Object.assign(new Error("Keine Verbindung zum Internet."), { offline: true }); }
   const d = await r.json().catch(() => ({ error: "Der Server antwortet gerade nicht richtig." }));
   if (!r.ok) throw Object.assign(new Error(d.error ?? "Das hat nicht geklappt."), { status: r.status, ...d });

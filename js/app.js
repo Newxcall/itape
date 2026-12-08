@@ -50,6 +50,7 @@ async function openLink({ token, password }, refresh) {
 }
 async function reload() {
   const was = P.now()?.song;
+  curves.clear(); // Hörkurve beim nächsten Anzeigen frisch holen
   if (guest) {
     const g = guest; g.data = await openLink(g, true);
   } else {
@@ -371,6 +372,7 @@ const pages = {
         : html`<button class="icon ${s.fav ? "on" : ""}" data-act="fav" data-id="${id}" aria-pressed="${s.fav}" aria-label="Favorit, offline speichern">${icon("heart")}</button>`}${playBtn(id, "one")}`,
       html`${guest?.data.by ? html`<p class="sub" style="margin-top:10px">Von <a href="#/profil/${guest.data.by.slug}">${guest.data.by.name}</a></p>` : ""}<div style="margin-top:22px">${wave(s, v)}<div class="times num"><span>${time(v.duration)}</span></div>${sections(s, v)}
         ${guest ? "" : html`<p style="margin-top:12px"><button class="btn btn-ghost" data-act="marks" data-id="${id}" data-v="${v.id}">${v.marks?.length ? "Abschnitte bearbeiten" : "Abschnitte setzen"}</button></p>`}</div>
+      ${guest || !api.loggedIn() ? "" : curveHtml(s, v)}
       ${s.lyrics ? html`<section class="sec"><div class="sec-head"><h2>Songtext</h2>${parseLyrics(s.lyrics).synced ? html`<span class="sub">läuft mit</span>` : ""}</div>${lyrics(s, v)}
         ${guest ? "" : html`<p class="row-btns" style="margin-top:12px">${hasStamps(s.lyrics) ? "" : html`<button class="btn btn-ghost" data-act="lyr-sync" data-id="${id}">Mit dem Song synchronisieren</button>`}<button class="btn btn-ghost" data-act="lyr-edit" data-id="${id}">Songtext bearbeiten</button></p>`}</section>`
         : guest ? "" : html`<section class="sec"><h2>Songtext</h2><p><button class="btn btn-ghost" data-act="lyr-add" data-id="${id}">Songtext hinzufügen</button></p></section>`}
@@ -669,6 +671,47 @@ function listened({ song: s }) {
   const l = store.get("recent", []).filter((x) => x.id !== s.id);
   store.set("recent", [{ id: s.id, token: s.link?.token, title: s.title, artist: s.artist || s.by || "", at: Date.now() }, ...l].slice(0, 50));
   if (s.link && !mine(s.link.token)) call("share_listen", { ...s.link, song: s.id, name: store.get("name", "") }, true).catch(() => {});
+}
+
+// Hörkurve anzeigen: wie viele an jeder Stelle noch zuhören, wo sie aufhören und was sie nochmal hören
+const curves = new Map();
+function curveHtml(s, v) {
+  let c = curves.get(v.id);
+  if (c === undefined) {
+    curves.set(v.id, null);
+    call("curve", { version: v.id }).then((d) => { curves.set(v.id, d); if (location.hash === "#/song/" + s.id) render(); }, () => curves.delete(v.id));
+  }
+  const head = html`<div class="sec-head"><h2>Hörkurve</h2>${c?.n ? html`<span class="sub num">${c.n === 1 ? "1 Durchgang" : c.n + " Durchgänge"}${s.versions.length > 1 ? ", " + v.label : ""}</span>` : ""}</div>`;
+  if (!c) return html`<section class="sec curve">${head}<p class="muted">Wird geladen …</p></section>`;
+  if (c.n < 3) return html`<section class="sec curve">${head}<p class="muted">Sobald ein paar Leute den Song gehört haben, siehst du hier, an welcher Stelle sie dranbleiben, zurückspulen oder aufhören. Sende ihn oder veröffentliche ihn in Discover. Du selbst zählst nicht mit.</p></section>`;
+  const d = v.duration || 0, at = (i) => time((i / 100) * d), pct = (x) => Math.round(x * 100) + " %";
+  const share = c.heard.map((h) => h / c.n), more = c.again.map((h) => h / c.n);
+  const y = (x) => (40 - x * 37).toFixed(2), line = share.map((x, i) => `${i ? "L" : "M"}${i + 0.5} ${y(x)}`).join(" ");
+  const area = (l) => `M0.5 40 ${l.map((x, i) => `L${i + 0.5} ${y(x)}`).join(" ")} L99.5 40 Z`;
+  // Größter Absprung: wo innerhalb von etwa 5 % des Songs am meisten Hörer wegfallen (übersprungen oder aufgehört)
+  let drop = { i: -1, by: 0 };
+  for (let i = 0; i < 95; i++) { const by = share[i] - Math.min(...share.slice(i + 1, i + 6)); if (by > drop.by + 0.001) drop = { i, by }; }
+  const rep = more.reduce((b, x, i) => (x > more[b] ? i : b), 0), listen = (i) => html`<button class="link-btn" data-act="mark" data-song="${s.id}" data-v="${v.id}" data-at="${Math.max(0, (i / 100) * d - 3)}">Anhören</button>`;
+  const facts = [
+    html`<li><b class="num">${pct(c.done / c.n)}</b><span>hören bis zum Ende</span></li>`,
+    drop.by >= 0.1 && html`<li><b class="num">${at(drop.i + 1)}</b><span>hier springen ${pct(drop.by)} ab (von ${pct(share[drop.i])} auf ${pct(share[drop.i] - drop.by)})</span>${listen(drop.i + 1)}</li>`,
+    more[rep] >= 0.15 && html`<li><b class="num">${at(rep)}</b><span>${pct(more[rep])} hören diese Stelle mehrmals</span>${listen(rep)}</li>`,
+  ].filter(Boolean);
+  return html`<section class="sec curve">${head}
+    <figure><svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Hörkurve: Anteil der Hörer an jeder Stelle des Songs">
+      <line x1="0" x2="100" y1="${y(0.5)}" y2="${y(0.5)}" class="grid"/><path d="${area(share)}" class="heard"/><path d="${area(more)}" class="again"/><path d="${line}" class="edge"/>
+      ${drop.by >= 0.1 ? html`<line x1="${drop.i + 1}" x2="${drop.i + 1}" y1="0" y2="40" class="mark"/>` : ""}</svg>
+      <div class="axis num"><span>0:00</span><span>${time(d)}</span></div>
+      <figcaption class="keys"><span><i class="k-heard"></i>hören noch zu</span><span><i class="k-again"></i>hören mehrmals</span><span><i class="k-half"></i>die Hälfte</span></figcaption></figure>
+    <ul class="facts">${facts}</ul></section>`;
+}
+
+// Hörkurve melden: über den Link (auch Discover) oder als Mitglied einer gemeinsamen Playlist. Eigene Songs zählen nicht.
+function curveReport({ song: s, version: v, ...rest }) {
+  if (s.vote || s.clip || !navigator.onLine) return;
+  const body = { song: s.id, version: v.id, ...rest };
+  if (s.link && !mine(s.link.token)) call("share_curve", { ...s.link, ...body }, true).catch(() => {});
+  else if (s.team && api.loggedIn()) call("team_curve", body).catch(() => {});
 }
 
 // ---------- Kopfzeile ----------
@@ -1228,7 +1271,7 @@ function splash() {
 }
 
 // ---------- Start ----------
-P.setup({ lookup, refresh: reload, notify: drawPlayer, tick, listened });
+P.setup({ lookup, refresh: reload, notify: drawPlayer, tick, listened, report: curveReport });
 bounce.setup({ lib: () => lib, reload: async () => { await reload(); render(); }, changed: () => { if (location.hash === "#/einstellungen") render(); } });
 up.onDone(async (all, ids, target) => {
   await reload();

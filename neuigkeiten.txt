@@ -1,4 +1,5 @@
-- Neu am PC: Bounce-Ordner – was du exportierst, ist von selbst in iTape, als neue Version oder neuer Song
+- Neu: Hörkurve – sieh auf der Songseite, an welcher Stelle Hörer abspringen und was sie mehrmals hören
+- Am PC: Bounce-Ordner – was du exportierst, ist von selbst in iTape, als neue Version oder neuer Song
 - Neue Version? Wer den Song in einer gemeinsamen Playlist oder als Link gespeichert hat, bekommt eine Mitteilung
 - Songtext bearbeiten – Zeilen verschieben, ab einer Zeile neu tippen, Text ändern
 - Songtext läuft im großen Player Zeile für Zeile unter dem Cover mit
