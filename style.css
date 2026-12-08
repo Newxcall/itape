@@ -290,3 +290,9 @@ h2 + .swatches { margin-top: 16px; }
 .lyrlist .num { min-width: 58px; text-align: left; color: var(--muted); font-size: 13px; } .lyrlist .num:not(:disabled):hover { color: var(--fg); }
 .lyrlist .txt { flex: 1; min-width: 0; overflow-wrap: anywhere; } .lyrlist .nudge { display: flex; } .lyrlist .nudge .icon { width: 32px; height: 32px; font-size: 18px; }
 .lyrlist .btn.small { padding: 6px 10px; font-size: 13px; min-height: 0; }
+
+/* Bounce-Ordner */
+.bounce-dir { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--surface); margin: 0; }
+.bounce-dir b { font-weight: 600; font-size: 14px; }
+.bounce-log { list-style: none; padding: 0; margin: 14px 0 0; } .bounce-log li { display: flex; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.bounce-log .num { color: var(--muted); min-width: 96px; } .bounce-log li.bad span:last-child { color: var(--muted); }

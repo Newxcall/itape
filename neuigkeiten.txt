@@ -1,4 +1,6 @@
-- Neu: Songtext bearbeiten – Zeilen verschieben, ab einer Zeile neu tippen, Text ändern
+- Neu am PC: Bounce-Ordner – was du exportierst, ist von selbst in iTape, als neue Version oder neuer Song
+- Neue Version? Wer den Song in einer gemeinsamen Playlist oder als Link gespeichert hat, bekommt eine Mitteilung
+- Songtext bearbeiten – Zeilen verschieben, ab einer Zeile neu tippen, Text ändern
 - Songtext läuft im großen Player Zeile für Zeile unter dem Cover mit
 - Die Schallplatte ist wieder rund
 - Lieblingssongs-Kachel mit den Covern deiner Lieblingssongs

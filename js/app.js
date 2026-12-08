@@ -10,6 +10,7 @@ import * as update from "./update.js";
 import { cover, picture, wave, comments, drawPlayer, openBig, closeBig, setTab, tick, sound, sections, abTap, nextRate, lyrics, parseLyrics, plainLyrics, toLrc, hasStamps, retime } from "./parts.js";
 import { Zip, clean } from "./zip.js";
 import * as qr from "./qr.js";
+import * as bounce from "./bounce.js";
 import { $, $$, html, icon, time, mb, store, toast, menu, form, field, openSheet, closeSheet } from "./util.js";
 
 const { call } = api, main = $("#main");
@@ -59,6 +60,7 @@ async function reload() {
     if (mine !== api.loggedIn()) return; // inzwischen an- oder abgemeldet
     for (const s of got.others ?? []) if (s.token) s.link = { token: s.token, password: pass(s.token) };
     lib = got; loaded = true; take("liked", lib.liked ?? []);
+    if (mine) bounce.ready(); // PC-Programm: ab jetzt Exporte aus dem Bounce-Ordner annehmen
     lists.liked = [...lib.songs.filter((s) => s.fav).map((s) => s.id), ...lists.liked]; // Lieblingssongs: eigene Favoriten und was in Discover gefällt
     if (mine) store.set("lib", lib);
     if (lib.plan?.abo) store.del("pay");
@@ -391,6 +393,7 @@ const pages = {
       ${sec("Abo", html`${plans(p)}${aboHtml(p, on)}`)}
       ${lib.reports?.length ? sec("Meldungen", html`<ul class="rows">${lib.reports.map((r) => html`<li class="who"><span style="min-width:0"><b class="cut">${r.title ? `„${r.title}“ von ${r.name}` : "Profil " + r.name}${r.blocked ? ", gesperrt" : ""}</b><span class="sub">${r.body}${r.mail ? ` (${r.mail})` : ""}</span></span><button class="icon" data-act="report-menu" data-id="${r.id}" aria-label="Meldung bearbeiten">${icon("more")}</button></li>`)}</ul>`) : ""}
       ${sec("Klang", up.qualityField())}
+      ${on && bounce.available ? sec("Bounce-Ordner", bounceHtml()) : ""}
       ${sec("Wiedergabe", playHtml())}
       ${on ? sec("Mitteilungen", pushHtml()) : ""}
       ${ios ? sec("Als App installieren", html`<p class="muted" style="margin-top:8px">In Safari unten auf Teilen tippen, dann auf „Zum Home-Bildschirm“.${on ? "" : " Das schützt auch deine Songs: Safari löscht sie sonst, wenn du die Seite länger nicht öffnest."}</p>`) : ""}
@@ -586,6 +589,16 @@ function aboHtml(p, on) {
     ${p.sale ? html`<p class="small muted" style="margin-top:10px">Es gelten die <a href="agb.html">AGB</a> und die <a href="widerruf.html">Widerrufsbelehrung</a>.</p>` : ""}`;
 }
 const count = (n) => n === 1 ? "1 Song" : n + " Songs";
+// Bounce-Ordner im PC-Programm
+function bounceHtml() {
+  const b = bounce.state, when = (t) => new Date(t).toLocaleString("de-DE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return html`<p class="muted" style="margin:8px 0 12px">Exportiere einen Song in diesen Ordner, zum Beispiel aus FL Studio, und er ist von selbst in iTape. Heißt die Datei wie einer deiner Songs („Regen v3.wav“), wird sie eine neue Version davon. Wer den Song in einer gemeinsamen Playlist hat oder seinen Link gespeichert hat, bekommt eine Mitteilung.</p>
+    ${b.dir ? html`<p class="bounce-dir"><span class="sub">Beobachtet</span><b class="cut">${b.dir}</b></p><p class="small muted" style="margin:6px 0 12px">Das klappt, solange iTape offen ist. Was du exportierst, während iTape zu ist, kommt beim nächsten Start dazu.</p>` : ""}
+    <label class="check"><input type="checkbox" id="bouncenew" ${bounce.makeNew() ? "checked" : ""}>Unbekannte Dateien als neuen Song anlegen</label>
+    <div class="row-btns" style="margin-top:12px"><button class="btn ${b.dir ? "btn-ghost" : "btn-main"}" data-act="bounce-pick">${b.dir ? "Anderen Ordner wählen" : "Ordner wählen"}</button>${b.dir ? html`<button class="btn btn-ghost" data-act="bounce-off">Ausschalten</button>` : ""}</div>
+    ${b.busy ? html`<p class="small muted" style="margin-top:12px">Wird hochgeladen …</p>` : ""}
+    ${b.log.length ? html`<ul class="bounce-log">${b.log.map((l) => html`<li class="${l.ok ? "" : "bad"}"><span class="num">${when(l.at)}</span><span>${l.text || l.name + " (übersprungen)"}</span></li>`)}</ul>` : ""}`;
+}
 const missing = () => loaded || guest ? html`<h1>Nicht gefunden</h1><p style="margin-top:16px"><a class="btn btn-ghost" href="${guest ? "#s=" + guest.token : "#/"}">Zurück</a></p>` : html`<p class="muted">Wird geladen</p>`;
 
 function loginView(neu) {
@@ -987,6 +1000,8 @@ const actions = {
   fav: (d) => fav(song(d.id)),
   share: (d) => send(d.kind, d.id),
   "comment-del": (d) => form("Kommentar löschen?", "", "Löschen", () => act("comment_delete", { id: d.id }), true),
+  "bounce-pick": () => bounce.pick(),
+  "bounce-off": () => bounce.off(),
   logout: () => form("Abmelden?", html`<p class="muted">Offline gespeicherte Songs werden von diesem Gerät entfernt.</p>`, "Abmelden", async () => {
     await leave();
   }),
@@ -1174,6 +1189,7 @@ main.addEventListener("change", (e) => {
   if (e.target.id === "auto") { const on = e.target.checked; return tryAct("song_update", { id: e.target.dataset.id, auto: on }, on ? "Ab jetzt ist immer die neueste Version die aktuelle." : "Die aktuelle Version bleibt jetzt fest."); }
   if (e.target.id === "norm") return P.set("norm", e.target.checked);
   if (e.target.id === "fade") return P.set("fade", +e.target.value);
+  if (e.target.id === "bouncenew") return bounce.setMakeNew(e.target.checked);
   if (e.target.id === "weekly") { const on = e.target.checked; return call("prefs_save", { weekly: on }).then(() => { lib.weekly = on; toast(on ? "Wochenrückblick an." : "Wochenrückblick aus."); }, (x) => toast(x.message)); }
   if (e.target.id !== "newver" || !e.target.files[0]) return;
   const file = e.target.files[0], s = song(e.target.dataset.id), ready = up.prepare(file); ready.catch(() => {});
@@ -1213,6 +1229,7 @@ function splash() {
 
 // ---------- Start ----------
 P.setup({ lookup, refresh: reload, notify: drawPlayer, tick, listened });
+bounce.setup({ lib: () => lib, reload: async () => { await reload(); render(); }, changed: () => { if (location.hash === "#/einstellungen") render(); } });
 up.onDone(async (all, ids, target) => {
   await reload();
   const p = target && pl(target);
