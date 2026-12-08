@@ -7,7 +7,7 @@ import * as local from "./local.js";
 import * as push from "./push.js";
 import * as art from "./art.js";
 import * as update from "./update.js";
-import { cover, picture, wave, comments, drawPlayer, openBig, closeBig, setTab, tick, sound, sections, abTap, nextRate, lyrics, parseLyrics, plainLyrics, toLrc, hasStamps, retime } from "./parts.js";
+import { cover, picture, wave, comments, drawPlayer, openBig, closeBig, setTab, tick, sound, sections, abTap, nextRate, lyrics, parseLyrics, plainLyrics, toLrc, hasStamps, retime, setCurveTab } from "./parts.js";
 import { Zip, clean } from "./zip.js";
 import * as qr from "./qr.js";
 import * as bounce from "./bounce.js";
@@ -50,7 +50,7 @@ async function openLink({ token, password }, refresh) {
 }
 async function reload() {
   const was = P.now()?.song;
-  curves.clear(); // Hörkurve beim nächsten Anzeigen frisch holen
+  curves.clear(); curveList = null; // Hörkurve beim nächsten Anzeigen frisch holen
   if (guest) {
     const g = guest; g.data = await openLink(g, true);
   } else {
@@ -265,7 +265,7 @@ const pages = {
       <p style="margin-top:14px"><a class="btn btn-main" href="#/hochladen">Songs hochladen</a></p>${api.loggedIn() ? "" : html`<p><a class="btn btn-ghost" href="#/anmelden">Ich habe schon ein Konto</a></p>`}</div>` : html`<p class="muted blank">Wird geladen</p>`;
     // Oben Playlists, dann was andere geteilt haben, darunter die neuesten Songs. Mehr nicht.
     const l = newest();
-    return html`<div class="page home"><h1 class="sr">Bibliothek</h1>${tabs("library")}${promo()}
+    return html`<div class="page home"><h1 class="sr">Bibliothek</h1>${tabs("library")}${promo()}${curveCard()}
       ${projects().length ? html`<section><h2>Projekte</h2><ul class="tiles">${projects().map((p) => html`<li><a href="#/playlist/${p.id}">${cover(p.songs.map(lookup).find(Boolean))}<b class="cut">${p.title}</b><span class="sub cut">${[KIND[p.kind], p.release ? relText(p.release) : count(p.songs.length)].join(" · ")}</span></a></li>`)}</ul></section>` : ""}
       ${lib.songs.length || lib.liked?.length || lib.playlists.some((p) => !KIND[p.kind]) ? html`<section><h2>Playlists</h2><ul class="tiles">${lib.songs.length || lib.liked?.length ? likesTile() : ""}${lib.playlists.filter((p) => !KIND[p.kind]).map((p) => html`<li><a href="#/playlist/${p.id}">${cover(p.songs.map(lookup).find(Boolean))}<b class="cut">${p.title}</b><span class="sub cut">${count(p.songs.length)}</span></a></li>`)}</ul></section>` : ""}
       ${lib.saved?.length ? html`<section><h2>Geteilt</h2><ul class="tiles">${lib.saved.map(savedTile)}</ul></section>` : ""}
@@ -332,6 +332,16 @@ const pages = {
     return html`<div class="page"><div class="head"><div><h1>Zuletzt gehört</h1><p class="sub">Nur auf diesem Gerät</p></div></div>${l.length ? html`<ul class="rows">${l.map((x) => { const s = lookup(x.id); return s ? row(s, "recent")
       : x.token ? html`<li class="row"><a class="open" href="#s=${x.token}">${cover(x)}<span style="min-width:0"><b class="cut">${x.title}</b><span class="sub cut">${x.artist}</span></span><span class="end">${ago(x.at / 1000)}</span></a></li>` : ""; })}</ul>`
       : html`<p class="muted">Hier stehen die Songs, die du zuletzt gehört hast.</p>`}</div>`;
+  },
+
+  hoerkurven() {
+    if (!api.loggedIn()) return html`<div class="blank"><h1>Hörkurven</h1><p class="muted">Dafür brauchst du ein Konto: Dann siehst du, an welcher Stelle deine Hörer abspringen.</p><p style="margin-top:14px"><a class="btn btn-main" href="#/anmelden/neu">Konto erstellen</a></p></div>`;
+    const l = curveAll().filter((x) => song(x.song)).sort((a, b) => b.n - a.n), ok = l.filter((x) => x.n >= MIN), few = l.filter((x) => x.n < MIN);
+    return html`<div class="page"><div class="head"><div><h1>Hörkurven</h1><p class="sub">Wo Hörer dranbleiben, zurückspulen und abspringen</p></div></div>
+      ${curveList === false ? html`<p class="muted">Wird geladen …</p>` : ok.length ? html`<ul class="rows curves">${ok.map((x) => { const s = song(x.song); return html`<li class="row"><a class="open" href="#/song/${s.id}" data-curve="${s.id}">${cover(s)}<span style="min-width:0"><b class="cut">${s.title}</b><span class="sub cut">${curveLine(x)} · ${x.n} Durchgänge</span></span>${curveSvg(x, curveStats(x), true)}</a></li>`; })}</ul>`
+        : html`<p class="muted">${NO_CURVE}</p>`}
+      ${few.length ? html`<section class="sec"><h2>Noch zu wenig Hörer</h2><ul class="rows">${few.map((x) => { const s = song(x.song); return html`<li class="row"><a class="open" href="#/song/${s.id}">${cover(s)}<span style="min-width:0"><b class="cut">${s.title}</b><span class="sub">${x.n === 1 ? "1 Durchgang" : x.n + " Durchgänge"}, ab ${MIN} gibt es die Kurve</span></span></a></li>`; })}</ul></section>` : ""}
+      <p class="small muted" style="margin-top:22px">Gezählt wird, wer über deinen Link, in Discover oder in einer gemeinsamen Playlist hört. Du selbst zählst nicht. Die Kurve gilt für die aktuelle Version, eine neue Version beginnt bei null.</p></div>`;
   },
 
   zuhoerer() {
@@ -674,36 +684,70 @@ function listened({ song: s }) {
 }
 
 // Hörkurve anzeigen: wie viele an jeder Stelle noch zuhören, wo sie aufhören und was sie nochmal hören
-const curves = new Map();
-function curveHtml(s, v) {
-  let c = curves.get(v.id);
-  if (c === undefined) {
-    curves.set(v.id, null);
-    call("curve", { version: v.id }).then((d) => { curves.set(v.id, d); if (location.hash === "#/song/" + s.id) render(); }, () => curves.delete(v.id));
-  }
-  const head = html`<div class="sec-head"><h2>Hörkurve</h2>${c?.n ? html`<span class="sub num">${c.n === 1 ? "1 Durchgang" : c.n + " Durchgänge"}${s.versions.length > 1 ? ", " + v.label : ""}</span>` : ""}</div>`;
-  if (!c) return html`<section class="sec curve">${head}<p class="muted">Wird geladen …</p></section>`;
-  if (c.n < 3) return html`<section class="sec curve">${head}<p class="muted">Sobald ein paar Leute den Song gehört haben, siehst du hier, an welcher Stelle sie dranbleiben, zurückspulen oder aufhören. Sende ihn oder veröffentliche ihn in Discover. Du selbst zählst nicht mit.</p></section>`;
-  const d = v.duration || 0, at = (i) => time((i / 100) * d), pct = (x) => Math.round(x * 100) + " %";
+const curves = new Map(); // je Version, vom Server
+let curveList = null; // Übersicht über alle eigenen Songs (aktuelle Version)
+const curveRedraw = () => { render(); drawPlayer(); };
+function curveOf(v) {
+  const c = curves.get(v.id);
+  if (c === undefined) { curves.set(v.id, null); call("curve", { version: v.id }).then((d) => { curves.set(v.id, d); curveRedraw(); }, () => curves.delete(v.id)); }
+  return c;
+}
+function curveAll() {
+  if (curveList === null && api.loggedIn() && lib.songs.length) { curveList = false; call("curves").then((d) => { curveList = d.songs; curveRedraw(); }, () => { curveList = null; }); }
+  return curveList || [];
+}
+// Auswertung: Anteil je Stelle, größter Absprung (innerhalb von etwa 5 % des Songs), meist wiederholte Stelle
+function curveStats(c) {
   const share = c.heard.map((h) => h / c.n), more = c.again.map((h) => h / c.n);
-  const y = (x) => (40 - x * 37).toFixed(2), line = share.map((x, i) => `${i ? "L" : "M"}${i + 0.5} ${y(x)}`).join(" ");
-  const area = (l) => `M0.5 40 ${l.map((x, i) => `L${i + 0.5} ${y(x)}`).join(" ")} L99.5 40 Z`;
-  // Größter Absprung: wo innerhalb von etwa 5 % des Songs am meisten Hörer wegfallen (übersprungen oder aufgehört)
   let drop = { i: -1, by: 0 };
   for (let i = 0; i < 95; i++) { const by = share[i] - Math.min(...share.slice(i + 1, i + 6)); if (by > drop.by + 0.001) drop = { i, by }; }
-  const rep = more.reduce((b, x, i) => (x > more[b] ? i : b), 0), listen = (i) => html`<button class="link-btn" data-act="mark" data-song="${s.id}" data-v="${v.id}" data-at="${Math.max(0, (i / 100) * d - 3)}">Anhören</button>`;
+  const rep = more.reduce((b, x, i) => (x > more[b] ? i : b), 0);
+  return { share, more, drop: drop.by >= 0.1 ? drop : null, rep: more[rep] >= 0.15 ? rep : -1, end: c.done / c.n };
+}
+const pct = (x) => Math.round(x * 100) + " %";
+function curveSvg(c, st, small = false) {
+  const y = (x) => (40 - x * 37).toFixed(2), area = (l) => `M0.5 40 ${l.map((x, i) => `L${i + 0.5} ${y(x)}`).join(" ")} L99.5 40 Z`, line = st.share.map((x, i) => `${i ? "L" : "M"}${i + 0.5} ${y(x)}`).join(" ");
+  return html`<svg class="${small ? "spark" : ""}" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Hörkurve: Anteil der Hörer an jeder Stelle des Songs">
+    ${small ? "" : html`<line x1="0" x2="100" y1="${y(0.5)}" y2="${y(0.5)}" class="grid"/>`}<path d="${area(st.share)}" class="heard"/><path d="${area(st.more)}" class="again"/><path d="${line}" class="edge"/>
+    ${st.drop ? html`<line x1="${st.drop.i + 1}" x2="${st.drop.i + 1}" y1="0" y2="40" class="mark"/>` : ""}</svg>`;
+}
+const MIN = 3, NO_CURVE = "Sobald ein paar Leute den Song gehört haben, siehst du hier, an welcher Stelle sie dranbleiben, zurückspulen oder aufhören. Sende ihn oder veröffentliche ihn in Discover. Du selbst zählst nicht mit.";
+function curveBody(s, v) {
+  const c = curveOf(v);
+  if (!c) return html`<p class="muted">Wird geladen …</p>`;
+  if (c.n < MIN) return html`<p class="muted">${c.n ? `Erst ${c.n === 1 ? "1 Durchgang" : c.n + " Durchgänge"}. ` : ""}${NO_CURVE}</p>`;
+  const d = v.duration || 0, at = (i) => time((i / 100) * d), st = curveStats(c);
+  const listen = (i) => html`<button class="link-btn" data-act="mark" data-song="${s.id}" data-v="${v.id}" data-at="${Math.max(0, (i / 100) * d - 3)}">Anhören</button>`;
   const facts = [
-    html`<li><b class="num">${pct(c.done / c.n)}</b><span>hören bis zum Ende</span></li>`,
-    drop.by >= 0.1 && html`<li><b class="num">${at(drop.i + 1)}</b><span>hier springen ${pct(drop.by)} ab (von ${pct(share[drop.i])} auf ${pct(share[drop.i] - drop.by)})</span>${listen(drop.i + 1)}</li>`,
-    more[rep] >= 0.15 && html`<li><b class="num">${at(rep)}</b><span>${pct(more[rep])} hören diese Stelle mehrmals</span>${listen(rep)}</li>`,
+    html`<li><b class="num">${pct(st.end)}</b><span>hören bis zum Ende</span></li>`,
+    st.drop && html`<li><b class="num">${at(st.drop.i + 1)}</b><span>hier springen ${pct(st.drop.by)} ab (von ${pct(st.share[st.drop.i])} auf ${pct(st.share[st.drop.i] - st.drop.by)})</span>${listen(st.drop.i + 1)}</li>`,
+    st.rep >= 0 && html`<li><b class="num">${at(st.rep)}</b><span>${pct(st.more[st.rep])} hören diese Stelle mehrmals</span>${listen(st.rep)}</li>`,
   ].filter(Boolean);
-  return html`<section class="sec curve">${head}
-    <figure><svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Hörkurve: Anteil der Hörer an jeder Stelle des Songs">
-      <line x1="0" x2="100" y1="${y(0.5)}" y2="${y(0.5)}" class="grid"/><path d="${area(share)}" class="heard"/><path d="${area(more)}" class="again"/><path d="${line}" class="edge"/>
-      ${drop.by >= 0.1 ? html`<line x1="${drop.i + 1}" x2="${drop.i + 1}" y1="0" y2="40" class="mark"/>` : ""}</svg>
-      <div class="axis num"><span>0:00</span><span>${time(d)}</span></div>
+  return html`<figure>${curveSvg(c, st)}<div class="axis num"><span>0:00</span><span>${time(d)}</span></div>
       <figcaption class="keys"><span><i class="k-heard"></i>hören noch zu</span><span><i class="k-again"></i>hören mehrmals</span><span><i class="k-half"></i>die Hälfte</span></figcaption></figure>
-    <ul class="facts">${facts}</ul></section>`;
+    <ul class="facts">${facts}</ul>`;
+}
+let wantCurve = null; // aus der Übersicht: auf der Songseite gleich zur Hörkurve
+addEventListener("click", (e) => { const a = e.target.closest?.("[data-curve]"); if (a) wantCurve = a.dataset.curve; }, true);
+function curveHtml(s, v) {
+  const c = curveOf(v);
+  if (wantCurve === s.id) { wantCurve = null; setTimeout(() => $("#curve")?.scrollIntoView({ block: "start" }), 60); }
+  return html`<section class="sec curve" id="curve"><div class="sec-head"><h2>Hörkurve</h2>${c?.n ? html`<span class="sub num">${c.n === 1 ? "1 Durchgang" : c.n + " Durchgänge"}${s.versions.length > 1 ? ", " + v.label : ""}</span>` : ""}</div>${curveBody(s, v)}</section>`;
+}
+// Im großen Player: eigener Reiter für eigene Songs
+const curveTab = (s, v) => html`<div class="curve">${curveBody(s, v)}<p style="margin-top:12px"><a class="link-btn" href="#/hoerkurven">Alle Hörkurven</a></p></div>`;
+// Kurz gesagt, für Übersicht und Startseite
+function curveLine(x) {
+  const s = song(x.song), v = s && s.versions.find((y) => y.id === x.version), st = curveStats(x);
+  return st.drop ? `${pct(st.end)} bis zum Ende, Absprung bei ${time(((st.drop.i + 1) / 100) * (v?.duration || 0))}` : `${pct(st.end)} hören bis zum Ende`;
+}
+// Startseite: die Hörkurve des meistgehörten Songs, damit man sie nicht suchen muss
+function curveCard() {
+  if (!api.loggedIn() || !lib.songs.length) return "";
+  const l = curveAll().filter((x) => x.n >= MIN && song(x.song)).sort((a, b) => b.n - a.n), top = l[0];
+  if (!top) return html`<section><a class="curve-card empty" href="#/hoerkurven"><span><b>Hörkurve</b><span class="sub">Sieh, an welcher Sekunde Hörer abspringen. Sende einen Song, dann geht es los.</span></span>${icon("wave")}</a></section>`;
+  const s = song(top.song);
+  return html`<section><a class="curve-card" href="#/hoerkurven"><span style="min-width:0"><b class="cut">Hörkurve: ${s.title}</b><span class="sub cut">${curveLine(top)}${l.length > 1 ? ` · ${l.length} Songs` : ""}</span></span>${curveSvg(top, curveStats(top), true)}</a></section>`;
 }
 
 // Hörkurve melden: über den Link (auch Discover) oder als Mitglied einer gemeinsamen Playlist. Eigene Songs zählen nicht.
@@ -754,7 +798,7 @@ function render() {
   else main.innerHTML = guest ? guestView(share[2]) : pages[name](arg);
   if (!guest && !out && name === "hochladen") up.mount();
   mountPromo();
-  document.title = guest?.data?.title || (out ? "Anmelden" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", discover: "Discover", profil: "Profil", statistik: "Statistik", likes: "Lieblingssongs", aufgaben: "Aufgaben", papierkorb: "Papierkorb", verlauf: "Zuletzt gehört", songs: "Alle Songs", hochladen: "Hochladen", einstellungen: "Einstellungen", zuhoerer: "Zuhörer" }[name] ?? "iTape"));
+  document.title = guest?.data?.title || (out ? "Anmelden" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", discover: "Discover", profil: "Profil", statistik: "Statistik", likes: "Lieblingssongs", aufgaben: "Aufgaben", papierkorb: "Papierkorb", verlauf: "Zuletzt gehört", songs: "Alle Songs", hochladen: "Hochladen", einstellungen: "Einstellungen", zuhoerer: "Zuhörer", hoerkurven: "Hörkurven" }[name] ?? "iTape"));
   if (route !== lastRoute) { drawer.close(); if (lastRoute !== null) main.focus({ preventScroll: true }); scrollTo(0, 0); closeBig(); closeSheet(); }
   const fresh = route !== lastRoute, slug = arg || lib.profile?.slug;
   lastRoute = route;
@@ -958,7 +1002,7 @@ const actions = {
   theme(d) { NCTheme.set(d.t); render(); },
   nav() {
     const p = lib.plan ?? {}, tasks = lib.songs.reduce((a, s) => a + s.comments.filter((c) => !c.done).length, 0);
-    const go = [["lib", "Bibliothek", "#/"], ["globe", "Discover", "#/discover"], ["list", "Alle Songs", "#/songs"], ["heart", "Lieblingssongs", "#/likes"], ["tasks", tasks ? `Aufgaben (${tasks})` : "Aufgaben", "#/aufgaben"], ["clock", "Zuletzt gehört", "#/verlauf"], api.loggedIn() && ["people", "Zuhörer", "#/zuhoerer"], ["up", "Hochladen", "#/hochladen"], api.loggedIn() && ["trash", "Papierkorb", "#/papierkorb"], ["set", "Einstellungen", "#/einstellungen"]].filter(Boolean);
+    const go = [["lib", "Bibliothek", "#/"], ["globe", "Discover", "#/discover"], ["list", "Alle Songs", "#/songs"], ["heart", "Lieblingssongs", "#/likes"], ["tasks", tasks ? `Aufgaben (${tasks})` : "Aufgaben", "#/aufgaben"], ["clock", "Zuletzt gehört", "#/verlauf"], api.loggedIn() && ["wave", "Hörkurven", "#/hoerkurven"], api.loggedIn() && ["people", "Zuhörer", "#/zuhoerer"], ["up", "Hochladen", "#/hochladen"], api.loggedIn() && ["trash", "Papierkorb", "#/papierkorb"], ["set", "Einstellungen", "#/einstellungen"]].filter(Boolean);
     drawer.innerHTML = html`<div class="sec-head"><span class="brand">iTape</span><button class="icon" data-act="nav-close" aria-label="Menü schließen">${icon("x")}</button></div>
       <nav>${go.map(([ic, t, h]) => html`<a href="${h}" ${(location.hash || "#/") === h ? html`aria-current="page"` : ""}>${icon(ic)}${t}</a>`)}</nav>
       <div class="lists"><h2>Playlists</h2>${lib.playlists.map((x) => html`<a href="#/playlist/${x.id}">${cover(x.songs.map(lookup).find(Boolean))}<span class="cut">${x.title}</span></a>`)}<button data-act="pl-new"><span class="cover">${icon("plus")}</span>Neue Playlist</button></div>
@@ -1272,6 +1316,7 @@ function splash() {
 
 // ---------- Start ----------
 P.setup({ lookup, refresh: reload, notify: drawPlayer, tick, listened, report: curveReport });
+setCurveTab(curveTab);
 bounce.setup({ lib: () => lib, reload: async () => { await reload(); render(); }, changed: () => { if (location.hash === "#/einstellungen") render(); } });
 up.onDone(async (all, ids, target) => {
   await reload();

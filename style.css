@@ -309,3 +309,13 @@ h2 + .swatches { margin-top: 16px; }
 .curve .facts { list-style: none; padding: 0; margin: 14px 0 0; } .curve .facts li { display: flex; align-items: baseline; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .curve .facts b { min-width: 52px; font-size: 17px; } .curve .facts span { flex: 1; color: var(--muted); } .curve .link-btn { font-size: 13px; font-weight: 600; color: var(--fg); }
 .curve .k-half { height: 0 !important; border-top: 1px dashed var(--muted); }
+
+/* Hörkurve: Startseite und Übersicht */
+.curve svg.spark { width: 112px; height: 36px; flex: none; } .curves .row .open { align-items: center; }
+.curve-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; border-radius: 14px; background: var(--surface); text-decoration: none; margin: 4px 0 6px; }
+.curve-card > span { display: flex; flex-direction: column; gap: 3px; } .curve-card b { font-weight: 650; }
+.curve-card svg.spark, .curves svg.spark { width: 112px; height: 36px; flex: none; }
+.curve-card svg.spark .heard, .curves svg.spark .heard { fill: var(--fg); opacity: .12; stroke: none; } .curve-card svg.spark .again, .curves svg.spark .again { fill: var(--pink); opacity: .6; stroke: none; }
+.curve-card svg.spark .edge, .curves svg.spark .edge { fill: none; stroke: var(--fg); stroke-width: 1.6px; vector-effect: non-scaling-stroke; }
+.curve-card svg.spark .mark, .curves svg.spark .mark { stroke: var(--pink); stroke-width: 1.6px; vector-effect: non-scaling-stroke; }
+.curve-card.empty svg { width: 34px; height: 34px; color: var(--pink); }

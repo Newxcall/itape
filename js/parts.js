@@ -118,6 +118,8 @@ export function openBig() {
 export const closeBig = () => { if (big.open) morph(large, () => big.close(), small); };
 big.addEventListener("cancel", (e) => { e.preventDefault(); closeBig(); }); // Escape oder Zurück-Geste
 export function setTab(t) { tab = t; drawPlayer(); }
+let curveTab = null; // Reiter „Hörkurve“ für eigene Songs, kommt aus der App
+export const setCurveTab = (fn) => { curveTab = fn; };
 
 function drawBig() {
   // Wer gerade einen Kommentar schreibt, wird nicht unterbrochen
@@ -144,14 +146,16 @@ function drawBig() {
     $(".karaoke", big).classList.toggle("on", p.synced);
   }
   if (tab === "text" && !song.lyrics) tab = "queue";
+  const ownSong = !song.link && !song.team && curveTab;
+  if (tab === "curve" && !ownSong) tab = "queue";
   const r = P.state.repeat, vers = song.versions.length > 1 && !song.link && !song.team ? [...song.versions].reverse() : [];
   $(".rest", big).innerHTML = html`<div><p class="title">${song.title}</p><p class="muted">${[song.artist, song.versions.length > 1 || v.label !== "Version 1" ? v.label : "", sound(v)].filter(Boolean).join(" · ")}</p>
       ${vers.length ? html`<div class="chips vers" role="group" aria-label="Version vergleichen">${vers.map((x) => html`<button data-act="ver" data-v="${x.id}" aria-pressed="${x.id === v.id}">${x.label}</button>`)}</div>` : ""}
       <div style="margin-top:18px">${wave(song, v)}<div class="times num"><span class="t-now"></span><span>${time(v.duration)}</span></div><p class="live-say small" aria-live="polite"></p>${sections(song, v)}</div>
       <div class="controls" style="margin-top:6px"><button class="icon mode ${P.state.shuffle ? "lit" : ""}" data-act="mode-shuffle" aria-pressed="${P.state.shuffle}" aria-label="Zufällig" title="Zufällig">${icon("shuffle")}</button><button class="icon" data-act="prev" aria-label="Zurück">${icon("prev")}</button><button class="icon play" data-act="toggle"></button><button class="icon" data-act="next" aria-label="Weiter">${icon("next")}</button><button class="icon mode ${r !== "off" ? "lit" : ""}" data-act="mode-repeat" aria-label="${REPEAT[r]}" title="${REPEAT[r]}">${icon(r === "one" ? "repeat1" : "repeat")}</button></div>${tools()}</div>
     <div><div class="seg" role="tablist"><button role="tab" data-act="tab" data-tab="queue" aria-selected="${tab === "queue"}">Als Nächstes</button>
-        <button role="tab" data-act="tab" data-tab="talk" aria-selected="${tab === "talk"}">Kommentare</button>${song.lyrics ? html`<button role="tab" data-act="tab" data-tab="text" aria-selected="${tab === "text"}">Songtext</button>` : ""}</div>
-      <div style="padding-top:12px">${tab === "text" ? html`${lyrics(song, v)}${!song.link && !song.team ? html`<p style="margin-top:14px"><button class="btn btn-ghost" data-act="lyr-edit" data-id="${song.id}">Songtext bearbeiten</button></p>` : ""}` : tab === "talk" ? comments(song, v, !song.link && !song.team) : up.length
+        <button role="tab" data-act="tab" data-tab="talk" aria-selected="${tab === "talk"}">Kommentare</button>${song.lyrics ? html`<button role="tab" data-act="tab" data-tab="text" aria-selected="${tab === "text"}">Songtext</button>` : ""}${ownSong ? html`<button role="tab" data-act="tab" data-tab="curve" aria-selected="${tab === "curve"}">Hörkurve</button>` : ""}</div>
+      <div style="padding-top:12px">${tab === "curve" ? curveTab(song, v) : tab === "text" ? html`${lyrics(song, v)}${!song.link && !song.team ? html`<p style="margin-top:14px"><button class="btn btn-ghost" data-act="lyr-edit" data-id="${song.id}">Songtext bearbeiten</button></p>` : ""}` : tab === "talk" ? comments(song, v, !song.link && !song.team) : up.length
         ? html`<ul class="rows" style="border:0">${up.map((i, n) => { const r = P.resolve(i); return r && html`<li class="row"><button class="open" data-act="jump" data-i="${P.state.index + 1 + n}">${cover(r.song)}<span style="min-width:0"><b class="cut">${r.song.title}</b><span class="sub cut">${r.song.artist}</span></span></button>
             <button class="icon" data-act="unqueue" data-i="${P.state.index + 1 + n}" aria-label="${r.song.title} aus der Warteschlange nehmen">${icon("x")}</button></li>`; })}</ul>`
         : html`<p class="muted">Danach kommt nichts mehr.</p>`}</div></div>`;
