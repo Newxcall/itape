@@ -121,11 +121,21 @@ const sendBtn = (kind, x, cls = "icon") => html`<button class="${cls}" data-act=
 const row = (s, list, extra = "", n = 0) => {
   const v = currentOf(s), here = offline.saved.has(v.id), shared = !guest && lib.shares.some((x) => x.active && x.target === s.id), theirs = (s.link || s.team) && !guest;
   return html`<li class="row ${!navigator.onLine && !here && (guest || api.loggedIn()) ? "off" : ""}" data-song="${s.id}"><button class="open ${n ? "nr" : ""}" data-act="play" data-id="${s.id}" data-list="${list}">${n ? html`<span class="no num">${n}</span>` : cover(s)}
-    <span style="min-width:0"><b class="cut">${s.title}</b><span class="sub cut num">${[n && !theirs ? "" : s.artist || s.by, v.duration ? time(v.duration) : ""].filter(Boolean).join(" · ")}</span></span>
+    <span style="min-width:0"><b class="cut">${s.title}</b><span class="sub cut num">${[n && !theirs ? "" : s.artist || s.by, !theirs && !guest && (s.versions.length > 1 || v.label !== "Version 1") ? v.label : "", v.duration ? time(v.duration) : ""].filter(Boolean).join(" · ")}</span></span>
     <span class="end">${here ? html`<span role="img" aria-label="Offline gespeichert" title="Offline gespeichert">${icon("down")}</span>` : ""}${shared ? html`<span role="img" aria-label="Geteilt" title="Geteilt">${icon("globe")}</span>` : ""}</span></button>
     ${guest ? html`<a class="icon" href="#s=${guest.token}/${s.id}" aria-label="${s.title} öffnen"><svg style="transform:scaleX(-1)"><use href="#i-back"/></svg></a>`
-      : html`${theirs ? "" : sendBtn("song", s)}<button class="icon" data-act="menu" data-id="${s.id}" ${extra} aria-label="Mehr zu ${s.title}">${icon("more")}</button>`}</li>`;
+      : html`${theirs ? "" : sendBtn("song", s)}<button class="icon" data-act="menu" data-id="${s.id}" ${extra} aria-label="Mehr zu ${s.title}">${icon("more")}</button>`}</li>${guest || theirs ? "" : olderRow(s, list)}`;
 };
+// Unter einem Song mit mehreren Versionen: „↳ Version 1–7“ zum Aufklappen
+const rowVers = new Set();
+function olderRow(s, list) {
+  const cur = currentOf(s), rest = s.versions.filter((x) => x !== cur);
+  if (!rest.length) return "";
+  const nr = rest.map((x) => s.versions.length - s.versions.indexOf(x)), lo = Math.min(...nr), hi = Math.max(...nr);
+  const label = rest.length === 1 ? "Version " + lo : hi - lo + 1 === rest.length ? `Version ${lo}–${hi}` : rest.length + " weitere Versionen";
+  const key = list + ":" + s.id;
+  return html`<li class="vline"><details data-rv="${key}" ${rowVers.has(key) ? "open" : ""}><summary><span aria-hidden="true">↳</span> ${label}</summary><ul class="rows">${rest.map((x) => vrow(s, x))}</ul></details></li>`;
+}
 // Aufbau von Playlist und Song: links das Cover, rechts Titel, Abspielknopf und Inhalt
 const split = (s, title, sub, buttons, body) => html`<div class="split"><div class="art">${cover(s, true)}</div><div class="side"><div class="song-info"><div style="min-width:0"><h1>${title}</h1><p class="sub">${sub}</p></div><div class="acts">${buttons}</div></div>${body}</div></div>`;
 const playBtn = (id, list) => html`<button class="playbtn" data-act="play" data-id="${id}" data-list="${list}" aria-label="Abspielen">${icon("play")}</button>`;
@@ -1270,7 +1280,7 @@ main.addEventListener("input", (e) => {
   if (e.target.id === "q") { filter.q = e.target.value; $("#list").innerHTML = listHtml(); drawPlayer(); }
   if (e.target.id === "sort") { filter.sort = e.target.value; store.set("sort", filter.sort); $("#list").innerHTML = listHtml(); drawPlayer(); }
 });
-main.addEventListener("toggle", (e) => { const d = e.target; if (d.matches?.("details[data-id]")) { if (d.open) openVers.add(d.dataset.id); else openVers.delete(d.dataset.id); } }, true);
+main.addEventListener("toggle", (e) => { const d = e.target; if (d.matches?.("details[data-id]")) { if (d.open) openVers.add(d.dataset.id); else openVers.delete(d.dataset.id); } if (d.matches?.("details[data-rv]")) { if (d.open) rowVers.add(d.dataset.rv); else rowVers.delete(d.dataset.rv); } }, true);
 main.addEventListener("change", (e) => {
   if (e.target.id === "quality") return up.setQuality(e.target.value);
   if (e.target.id === "auto") { const on = e.target.checked; return tryAct("song_update", { id: e.target.dataset.id, auto: on }, on ? "Ab jetzt ist immer die neueste Version die aktuelle." : "Die aktuelle Version bleibt jetzt fest."); }

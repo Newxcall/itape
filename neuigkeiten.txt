@@ -1,3 +1,4 @@
+- Songliste: neueste Version in der Zeile, darunter „↳ Version 1–7“ zum Aufklappen und Abspielen
 - Hörkurve gut sichtbar: Karte auf der Startseite, Seite „Hörkurven“ im Menü und eigener Reiter im großen Player
 - Neu: Hörkurve – an welcher Stelle Hörer abspringen und was sie mehrmals hören
 - Am PC: Bounce-Ordner – was du exportierst, ist von selbst in iTape, als neue Version oder neuer Song
