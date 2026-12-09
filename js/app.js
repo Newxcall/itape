@@ -11,6 +11,7 @@ import { cover, picture, wave, comments, drawPlayer, openBig, closeBig, setTab, 
 import { Zip, clean } from "./zip.js";
 import * as qr from "./qr.js";
 import * as bounce from "./bounce.js";
+import { versionGroups, suffixOf } from "./names.js";
 import { $, $$, html, icon, time, mb, store, toast, menu, form, field, openSheet, closeSheet } from "./util.js";
 
 const { call } = api, main = $("#main");
@@ -279,7 +280,7 @@ const pages = {
       ${projects().length ? html`<section><h2>Projekte</h2><ul class="tiles">${projects().map((p) => html`<li><a href="#/playlist/${p.id}">${cover(p.songs.map(lookup).find(Boolean))}<b class="cut">${p.title}</b><span class="sub cut">${[KIND[p.kind], p.release ? relText(p.release) : count(p.songs.length)].join(" · ")}</span></a></li>`)}</ul></section>` : ""}
       ${lib.songs.length || lib.liked?.length || lib.playlists.some((p) => !KIND[p.kind]) ? html`<section><h2>Playlists</h2><ul class="tiles">${lib.songs.length || lib.liked?.length ? likesTile() : ""}${lib.playlists.filter((p) => !KIND[p.kind]).map((p) => html`<li><a href="#/playlist/${p.id}">${cover(p.songs.map(lookup).find(Boolean))}<b class="cut">${p.title}</b><span class="sub cut">${count(p.songs.length)}</span></a></li>`)}</ul></section>` : ""}
       ${lib.saved?.length ? html`<section><h2>Geteilt</h2><ul class="tiles">${lib.saved.map(savedTile)}</ul></section>` : ""}
-      ${l.length ? html`<section><div class="sec-head"><h2>Songs</h2><div>${shuffleBtn("new")}${playBtn(l[0].id, "new")}</div></div><ul class="rows">${l.slice(0, HOME).map((s) => row(s, "new"))}</ul>
+      ${l.length ? html`<section><div class="sec-head"><h2>Songs</h2><div>${shuffleBtn("new")}${playBtn(l[0].id, "new")}</div></div>${mergeHint()}<ul class="rows">${l.slice(0, HOME).map((s) => row(s, "new"))}</ul>
         ${l.length > HOME ? html`<a class="wide" href="#/songs">Alle ${l.length} Songs</a>` : ""}</section>` : ""}</div>`;
   },
 
@@ -370,7 +371,7 @@ const pages = {
     return html`<div class="page"><div class="head"><h1>Alle Songs</h1><button class="btn btn-ghost" data-act="fav-filter" aria-pressed="${filter.fav}">${filter.fav ? "Alle Songs" : "Nur Favoriten"}</button></div>
       <div class="filter"><input id="q" type="search" placeholder="Suchen" aria-label="Suchen" value="${filter.q}"><select id="sort" aria-label="Sortieren">
         ${[["neu", "Neueste"], ["alt", "Älteste"], ["titel", "Titel"], ["kuenstler", "Künstler"]].map(([k, n]) => html`<option value="${k}" ${filter.sort === k ? "selected" : ""}>${n}</option>`)}</select></div>
-      <div id="list">${listHtml()}</div></div>`;
+      ${mergeHint()}<div id="list">${listHtml()}</div></div>`;
   },
 
   playlist(id) {
@@ -460,6 +461,40 @@ function versionsHtml(s) {
     <ul class="rows">${vrow(s, cur)}</ul>
     ${rest.length ? html`<details data-id="${s.id}" ${openVers.has(s.id) ? "open" : ""}><summary>${newer ? "Weitere Versionen" : "Ältere Versionen"} (${rest.length})</summary><ul class="rows">${rest.map((x) => vrow(s, x))}</ul></details>` : ""}
     <p class="small muted" style="margin-top:10px">${rest.length ? (auto ? "Jede neue Version wird von selbst die aktuelle. " : "Die aktuelle Version bleibt, bis du eine andere wählst. ") : ""}Teilen-Links spielen immer die aktuelle Version.</p></section>`;
+}
+// Songs als Versionen zusammenfassen
+const groupKey = (g) => g.songs.map((s) => s.id).sort().join(",");
+const groups = () => api.loggedIn() ? versionGroups(lib.songs.filter((s) => !s.link && !s.team)) : [];
+function mergeHint() {
+  const no = store.get("mergeNo", []), g = groups().find((x) => !no.includes(groupKey(x)));
+  if (!g) return "";
+  const k = groupKey(g), n = g.songs.length;
+  return html`<div class="merge-hint"><p><b>${n} Songs „${g.base}“</b><span class="sub">sehen aus wie Versionen eines Songs</span></p><div class="row-btns"><button class="btn btn-main" data-act="merge-hint" data-key="${k}">Als Versionen zusammenfassen</button><button class="btn btn-ghost" data-act="merge-no" data-key="${k}">Nein</button></div></div>`;
+}
+function mergeSheet(id, key) {
+  const g = key ? groups().find((x) => groupKey(x) === key) : groups().find((x) => x.songs.some((s) => s.id === id));
+  const pre = new Set(g ? g.songs.map((s) => s.id) : [id]), first = [...lib.songs].sort((a, b) => (pre.has(b.id) - pre.has(a.id)) || b.created - a.created);
+  const base = g?.base ?? song(id).title;
+  form("Als Versionen zusammenfassen", html`${field("Name des Songs", "t", base)}
+    <p class="small muted">Der neueste Song wird der eine Song, die anderen werden seine Versionen. Kommentare, Zuhörer, Links und Playlists ziehen mit.</p>
+    <div class="merge-list">${first.map((s) => html`<label class="check"><input type="checkbox" name="s" value="${s.id}" ${pre.has(s.id) ? "checked" : ""}><span class="cut">${s.title}</span><span class="sub num">${s.versions.length > 1 ? s.versions.length + " Versionen · " : ""}${day(s.created)}</span></label>`)}</div>`, "Zusammenfassen", async (f) => {
+    const pick = lib.songs.filter((s) => f.getAll("s").includes(s.id)).sort((a, b) => b.created - a.created);
+    if (pick.length < 2) throw new Error("Wähle mindestens zwei Songs.");
+    const title = f.get("t").trim() || base, labels = {};
+    for (const s of pick) {
+      const end = suffixOf(s.title, title) || (s.title === title ? "" : s.title);
+      for (const v of s.versions) labels[v.id] = (end ? (s.versions.length > 1 || !/^Version \d+$/.test(v.label) ? end + " " + v.label : end) : v.label).slice(0, 60);
+    }
+    const r = await act("song_merge", { into: pick[0].id, from: pick.slice(1).map((s) => s.id), title, labels });
+    toast(`${pick.length} Songs sind jetzt ein Song mit Versionen.`);
+    location.hash = "#/song/" + r.id;
+  });
+}
+function splitSheet(s, v) {
+  form("Als eigenen Song abtrennen", html`${field("Name des neuen Songs", "t", /^Version \d+$/.test(v.label) ? `${s.title} (${v.label})` : v.label)}<p class="small muted">„${v.label}“ wird ein eigener Song, mit ihren Kommentaren. Bei „${s.title}“ bleiben die anderen Versionen.</p>`, "Abtrennen", async (f) => {
+    const r = await act("version_split", { id: v.id, title: f.get("t") });
+    toast("Ist jetzt ein eigener Song."); location.hash = "#/song/" + r.id;
+  });
 }
 // Abschnitte setzen: Zeit und Name
 function marksSheet(id, vid) {
@@ -1115,6 +1150,7 @@ const actions = {
       { label: "Zu Playlist hinzufügen", run: () => addTo(s) },
       ...inList,
       { label: "Angaben bearbeiten", run: () => edit(s) },
+      api.loggedIn() && lib.songs.length > 1 && { label: "Mit anderen Songs zusammenfassen", run: () => mergeSheet(s.id) },
       s.lyrics ? { label: "Songtext bearbeiten", run: () => lyricsEditor(s.id) } : { label: "Songtext hinzufügen", run: () => actions["lyr-add"]({ id: s.id }) },
       { label: "Song löschen", bad: true, run: () => lib.plan?.local
         ? form(`„${s.title}“ löschen?`, html`<p class="muted">Alle Versionen und Kommentare werden endgültig gelöscht.</p>`, "Endgültig löschen", async () => { await act("song_delete", { id: s.id }); if (location.hash.includes(s.id)) location.hash = "#/"; }, true)
@@ -1127,9 +1163,12 @@ const actions = {
       v.id !== s.current && { label: "Als aktuelle Version nehmen", run: () => tryAct("version_update", { id: v.id, current: true }, v.id === s.versions[0].id ? "Das ist jetzt die aktuelle Version." : "Das ist jetzt die aktuelle Version. „Immer die neueste“ ist dafür aus.") },
       { label: v.marks?.length ? "Abschnitte bearbeiten" : "Abschnitte setzen", run: () => marksSheet(s.id, v.id) },
       { label: "Umbenennen", run: () => form("Version umbenennen", field("Name", "l", v.label), "Speichern", (f) => act("version_update", { id: v.id, label: f.get("l") })) },
+      s.versions.length > 1 && api.loggedIn() && { label: "Als eigenen Song abtrennen", run: () => splitSheet(s, v) },
       s.versions.length > 1 && { label: "Version löschen", bad: true, run: () => form(`„${v.label}“ löschen?`, html`<p class="muted">Die Datei und ihre Kommentare werden endgültig gelöscht.</p>`, "Endgültig löschen", () => act("version_delete", { id: v.id }), true) },
     ]);
   },
+  "merge-hint": (d) => mergeSheet(null, d.key),
+  "merge-no": (d) => { store.set("mergeNo", [...store.get("mergeNo", []), d.key].slice(-200)); render(); },
   "pl-new": () => drawer.close() || form("Neue Playlist", html`${field("Name", "t")}${projFields()}`, "Erstellen", async (f) => { const r = await act("playlist_save", { title: f.get("t"), songs: [], kind: f.get("kind"), release: relOf(f) }); location.hash = "#/playlist/" + r.id; }),
   "pl-add"(d) {
     const p = pl(d.id);

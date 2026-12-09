@@ -42,3 +42,24 @@ export function versionLabel(file, count, title = "") {
   });
   return (tags.join(" ") || "Version " + (count + 1)).slice(0, 60);
 }
+
+/** Was nach dem gemeinsamen Titel kommt („Phase - Newcall 1.3“ → „1.3“), sonst der ganze Titel. */
+export function suffixOf(title, base) {
+  const t = String(title).trim();
+  for (let i = 1; i <= t.length; i++) if (norm(t.slice(0, i)) === norm(base) && !/[a-z0-9äöüß]/i.test(t[i] ?? " ")) return t.slice(i).replace(/^[\s\-–_.:(\[]+|[\s)\]]+$/g, "") || "";
+  return t;
+}
+
+/** Eigene Songs, die nach Versionen eines Songs aussehen („Phase 1.3“, „Phase 1.4“ …). Jede Gruppe: { base, songs } (neueste zuerst). */
+export function versionGroups(songs) {
+  const by = new Map();
+  for (const s of songs) {
+    const { title, tags } = splitName(s.title + ".wav");
+    const key = norm(title);
+    if (!key || key.length < 2) continue;
+    if (!by.has(key)) by.set(key, { base: title, songs: [], tagged: 0 });
+    const g = by.get(key); g.songs.push(s); if (tags.length) g.tagged++;
+  }
+  return [...by.values()].filter((g) => g.songs.length > 1 && g.tagged >= g.songs.length - 1)
+    .map((g) => ({ base: g.base, songs: g.songs.sort((a, b) => b.created - a.created) }));
+}
