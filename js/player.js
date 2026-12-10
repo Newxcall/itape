@@ -206,6 +206,7 @@ export function stop() {
   stopTail(); loadNo++; audio.pause(); audio.removeAttribute("src"); audio.load(); if (loop) setLoop();
   state.queue = []; state.index = -1; state.playing = false; wantSeek = 0;
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = null;
+  tellPc(null);
   notify();
 }
 // Nach Änderungen an der Bibliothek: gelöschte Songs aus der Warteschlange nehmen.
@@ -227,7 +228,13 @@ export const sleeping = () => endOfSong ? "end" : timerAt ? Math.max(1, Math.cei
 
 // ---------- Sperrbildschirm, Kopfhörer, Medientasten ----------
 const ms = navigator.mediaSession;
+// Im PC-Programm iTape.exe: laufenden Song samt Songtext ans Programm melden, damit Pebble den Text anzeigen kann
+const pcHost = window.chrome?.webview;
+function tellPc(song) {
+  if (pcHost) pcHost.postMessage({ do: "now", title: song?.title ?? "", artist: song ? song.artist || "iTape" : "", lyrics: song?.lyrics ?? "" });
+}
 function session({ song, version }) {
+  tellPc(song);
   if (!ms) return;
   const artwork = song.coverUrl ? [{ src: full(song.coverUrl), sizes: "640x640", type: "image/jpeg" }] : [{ src: art.url(art.of(song.id)), sizes: "640x640", type: "image/jpeg" }];
   ms.metadata = new MediaMetadata({ title: song.title, artist: song.artist || "iTape", album: song.versions.length > 1 ? version.label : "", artwork });
