@@ -118,13 +118,14 @@ const tryAct = (action, body, msg) => act(action, body).then(() => msg && toast(
 const day = (t) => new Date(t * 1000).toLocaleDateString("de-DE", { day: "numeric", month: "short", year: new Date(t * 1000).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
 const length = (sec) => { const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60; return h ? `${h} Std. ${m} Min.` : m ? `${m} Min. ${Math.floor(sec % 60)} Sek.` : `${Math.floor(sec)} Sek.`; };
 const sendBtn = (kind, x, cls = "icon") => html`<button class="${cls}" data-act="share" data-kind="${kind}" data-id="${x.id}" aria-label="${x.title} senden" title="Senden">${icon("share")}</button>`;
+const listBtn = (s) => html`<button class="icon" data-act="to-list" data-id="${s.id}" aria-label="${s.title} zu Playlist hinzufügen" title="Zu Playlist hinzufügen">${icon("tolist")}</button>`;
 // Zeile in einer Liste. Mit Nummer (in Playlists) steht vorn die Nummer, sonst das Cover.
 const row = (s, list, extra = "", n = 0) => {
   const v = currentOf(s), here = offline.saved.has(v.id), shared = !guest && lib.shares.some((x) => x.active && x.target === s.id), theirs = (s.link || s.team) && !guest;
   return html`<li class="row ${!navigator.onLine && !here && (guest || api.loggedIn()) ? "off" : ""}" data-song="${s.id}"><button class="open ${n ? "nr" : ""}" data-act="play" data-id="${s.id}" data-list="${list}">${n ? html`<span class="no num">${n}</span>` : cover(s)}
     <span style="min-width:0"><b class="cut">${s.title}</b><span class="sub cut num">${[n && !theirs ? "" : s.artist || s.by, !theirs && !guest && (s.versions.length > 1 || v.label !== "Version 1") ? v.label : "", v.duration ? time(v.duration) : ""].filter(Boolean).join(" · ")}</span></span>
     <span class="end">${here ? html`<span role="img" aria-label="Offline gespeichert" title="Offline gespeichert">${icon("down")}</span>` : ""}${shared ? html`<span role="img" aria-label="Geteilt" title="Geteilt">${icon("globe")}</span>` : ""}</span></button>
-    ${guest ? html`<a class="icon" href="#s=${guest.token}/${s.id}" aria-label="${s.title} öffnen"><svg style="transform:scaleX(-1)"><use href="#i-back"/></svg></a>`
+    ${guest ? html`${mine() ? "" : listBtn(s)}<a class="icon" href="#s=${guest.token}/${s.id}" aria-label="${s.title} öffnen"><svg style="transform:scaleX(-1)"><use href="#i-back"/></svg></a>`
       : html`${theirs ? "" : sendBtn("song", s)}<button class="icon" data-act="menu" data-id="${s.id}" ${extra} aria-label="Mehr zu ${s.title}">${icon("more")}</button>`}</li>${guest || theirs ? "" : olderRow(s, list)}`;
 };
 // Unter einem Song mit mehreren Versionen: „↳ Version 1–7“ zum Aufklappen
@@ -183,7 +184,7 @@ async function loadPerson(slug) {
   if (location.hash.startsWith("#/profil")) render();
 }
 const pubRow = (s, list) => html`<li class="row" data-song="${s.id}"><button class="open" data-act="play" data-id="${s.id}" data-list="${list}">${cover(s)}<span style="min-width:0"><b class="cut">${s.title}</b><span class="sub cut num">${[list === "person" ? time(currentOf(s).duration) : s.by, s.tag, s.plays ? times(s.plays) + " gehört" : ""].filter(Boolean).join(" · ")}</span></span></button>
-  <button class="icon" data-act="pub-menu" data-id="${s.id}" aria-label="Mehr zu ${s.title}">${icon("more")}</button></li>`;
+  ${listBtn(s)}<button class="icon" data-act="pub-menu" data-id="${s.id}" aria-label="Mehr zu ${s.title}">${icon("more")}</button></li>`;
 const face = (p) => html`<span class="cover face"><img src="${p.picUrl ? api.full(p.picUrl) : art.url(art.of(p.slug))}" alt=""></span>`;
 function foundHtml() {
   const d = found, block = (title, list, l) => html`<section><div class="sec-head"><h2>${title}</h2><div>${shuffleBtn(list)}${playBtn(l[0].id, list)}</div></div><ul class="rows">${l.map((s) => pubRow(s, list))}</ul></section>`;
@@ -389,9 +390,9 @@ const pages = {
     if (!s) return missing();
     const now = P.now(), v = (now?.song.id === id && now.version) || currentOf(s);
     return split(s, s.title, [s.artist, s.clip ? "Ausschnitt" : "", s.versions.length > 1 || v.label !== "Version 1" ? v.label : "", guest ? "" : day(s.created), sound(v)].filter(Boolean).join(" · "),
-      html`${guest && s.slug && !mine(s.link.token) ? html`<button class="icon ${isLiked(id) ? "on" : ""}" data-act="like" data-id="${id}" aria-pressed="${isLiked(id)}" aria-label="Gefällt mir" title="Gefällt mir">${icon("heart")}</button>` : ""}${guest && !mine() && !s.clip && (inApp || api.loggedIn()) ? html`<button class="icon" data-act="to-list" data-id="${id}" aria-label="Zu Playlist hinzufügen" title="Zu Playlist hinzufügen">${icon("plus")}</button>` : ""}${guest ? guest.data.download && v.url && !s.token ? html`<a class="icon" aria-label="Herunterladen" title="Herunterladen" href="${api.full(v.url)}&download=${encodeURIComponent(s.title + "." + v.ext)}">${icon("down")}</a>` : ""
+      html`${guest && s.slug && !mine(s.link.token) ? html`<button class="icon ${isLiked(id) ? "on" : ""}" data-act="like" data-id="${id}" aria-pressed="${isLiked(id)}" aria-label="Gefällt mir" title="Gefällt mir">${icon("heart")}</button>` : ""}${guest ? guest.data.download && v.url && !s.token ? html`<a class="icon" aria-label="Herunterladen" title="Herunterladen" href="${api.full(v.url)}&download=${encodeURIComponent(s.title + "." + v.ext)}">${icon("down")}</a>` : ""
         : html`<button class="icon ${s.fav ? "on" : ""}" data-act="fav" data-id="${id}" aria-pressed="${s.fav}" aria-label="Favorit, offline speichern">${icon("heart")}</button>`}${playBtn(id, "one")}`,
-      html`${guest?.data.by ? html`<p class="sub" style="margin-top:10px">Von <a href="#/profil/${guest.data.by.slug}">${guest.data.by.name}</a></p>` : ""}<div style="margin-top:22px">${wave(s, v)}<div class="times num"><span>${time(v.duration)}</span></div>${sections(s, v)}
+      html`${guest?.data.by ? html`<p class="sub" style="margin-top:10px">Von <a href="#/profil/${guest.data.by.slug}">${guest.data.by.name}</a></p>` : ""}${s.clip || s.team || (guest && mine()) ? "" : html`<button class="wide" data-act="to-list" data-id="${id}">${icon("tolist")}Zu Playlist hinzufügen</button>`}<div style="margin-top:22px">${wave(s, v)}<div class="times num"><span>${time(v.duration)}</span></div>${sections(s, v)}
         ${guest ? "" : html`<p style="margin-top:12px"><button class="btn btn-ghost" data-act="marks" data-id="${id}" data-v="${v.id}">${v.marks?.length ? "Abschnitte bearbeiten" : "Abschnitte setzen"}</button></p>`}</div>
       ${guest || !api.loggedIn() ? "" : curveHtml(s, v)}
       ${s.lyrics ? html`<section class="sec"><div class="sec-head"><h2>Songtext</h2>${parseLyrics(s.lyrics).synced ? html`<span class="sub">läuft mit</span>` : ""}</div>${lyrics(s, v)}
@@ -1142,12 +1143,12 @@ const actions = {
     const s = lookup(d.id), inList = d.pl ? placeIn(pl(d.pl), s.id) : [];
     if (s.link || s.team) return theirMenu(s, inList);
     menu(s.title, [
+      { label: "Zu Playlist hinzufügen", run: () => addTo(s) },
       !d.here && { label: "Details und Versionen", run: () => { closeBig(); location.hash = "#/song/" + s.id; } },
       { label: "Als Nächstes spielen", run: () => { P.addNext({ song: s.id }); toast("Kommt als Nächstes."); } },
       { label: s.fav ? "Aus Favoriten entfernen" : "Favorit, offline speichern", run: () => fav(s) },
       { label: "Link, Passwort und Download", run: () => shareSheet("song", s.id) },
       isPublic(s.id) ? { label: "Nicht mehr veröffentlichen", run: () => unpublish(s.id) } : { label: "In Discover veröffentlichen", run: () => publish([s.id]) },
-      { label: "Zu Playlist hinzufügen", run: () => addTo(s) },
       ...inList,
       { label: "Angaben bearbeiten", run: () => edit(s) },
       api.loggedIn() && lib.songs.length > 1 && { label: "Mit anderen Songs zusammenfassen", run: () => mergeSheet(s.id) },
@@ -1241,11 +1242,12 @@ async function joinList(t) {
 function theirMenu(s, inList = []) {
   const own = lib.songs.some((x) => x.id === s.id), t = s.link?.token;
   menu(s.title, [
+    t && !s.clip && { label: "Zu Playlist hinzufügen", run: () => addTo(s) },
     (own || t) && { label: "Song und Kommentare", run: () => { location.hash = own ? "#/song/" + s.id : "#s=" + t + (s.slug ? "" : "/" + s.id); } },
     s.slug && !location.hash.startsWith("#/profil") && { label: "Profil von " + s.by, run: () => { location.hash = "#/profil/" + s.slug; } },
     { label: "Als Nächstes spielen", run: () => { P.addNext({ song: s.id }); toast("Kommt als Nächstes."); } },
     s.slug && !own && { label: isLiked(s.id) ? "Gefällt mir nicht mehr" : "Gefällt mir", run: () => like(s) },
-    t && !s.clip && { label: "Zu Playlist hinzufügen", run: () => addTo(s) }, ...inList,
+    ...inList,
     s.slug && { label: "Link kopieren", run: () => copy(linkOf(t)) },
     s.slug && !own && !isSaved(t) && { label: "In iTape speichern", run: () => keep({ token: t, data: { kind: "song", title: s.title, songs: [s] } }).then(() => { toast("Liegt jetzt in iTape unter „Geteilt“."); background(); }, (e) => toast(e.message)) },
     s.slug && (own ? { label: "Nicht mehr veröffentlichen", bad: true, run: () => unpublish(s.id) } : { label: "Melden", bad: true, run: () => report({ token: t }, s.title) }),

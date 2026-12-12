@@ -130,7 +130,7 @@ function drawBig() {
   const art = song.id + !!song.link + (song.coverUrl?.split("?")[0] ?? "");
   if (big.dataset.art !== art || !$(".rest", big)) {
     big.innerHTML = html`<div class="in"><div class="bar-top"><button class="icon" data-act="small" aria-label="Player schließen">${icon("close")}</button>
-      ${html`<div><button class="icon" data-act="timer" aria-label="Schlaf-Timer" title="Schlaf-Timer">${icon("moon")}</button>${song.link || song.team ? "" : html`<button class="icon" data-act="share" data-kind="song" data-id="${song.id}" aria-label="Song senden">${icon("share")}</button>`}<button class="icon" data-act="menu" data-id="${song.id}" aria-label="Mehr">${icon("more")}</button></div>`}</div>
+      ${html`<div><button class="icon" data-act="timer" aria-label="Schlaf-Timer" title="Schlaf-Timer">${icon("moon")}</button>${song.team || song.clip || song.vote ? "" : html`<button class="icon" data-act="to-list" data-id="${song.id}" aria-label="Zu Playlist hinzufügen" title="Zu Playlist hinzufügen">${icon("tolist")}</button>`}${song.link || song.team ? "" : html`<button class="icon" data-act="share" data-kind="song" data-id="${song.id}" aria-label="Song senden">${icon("share")}</button>`}<button class="icon" data-act="menu" data-id="${song.id}" aria-label="Mehr">${icon("more")}</button></div>`}</div>
       <div class="left"><div class="big ${big.dataset.art && big.dataset.art !== art && !big.classList.contains("morph") ? "swap" : ""}"><span class="disc" aria-hidden="true"></span>${cover(song, true)}</div><div class="karaoke"></div></div><div class="rest"></div></div>`;
     big.dataset.art = art; big.dataset.kara = "";
   }

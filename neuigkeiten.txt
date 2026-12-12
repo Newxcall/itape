@@ -1,3 +1,4 @@
+- Zu Playlist hinzufügen: jetzt als Knopf auf der Songseite, in Discover, in geteilten Playlists und im großen Player
 - Am PC: Pebble zeigt den Songtext des laufenden iTape-Songs mit an (Songtext mit Zeitangaben)
 - Songs als Versionen zusammenfassen („Phase 1.3“ bis „1.8“ werden ein Song) und Versionen wieder als eigenen Song abtrennen
 - Songliste: neueste Version in der Zeile, darunter „↳ Version 1–7“ zum Aufklappen und Abspielen
