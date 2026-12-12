@@ -2,6 +2,7 @@
 import { full } from "./api.js";
 import * as art from "./art.js";
 import * as P from "./player.js";
+import * as pebble from "./pebble.js";
 import { $, $$, html, icon, time, store } from "./util.js";
 
 const bars = (peaks, w = 2, gap = 1) => peaks.map((p, i) => `M${i * (w + gap)} ${50 - p / 2}h${w}v${p}h-${w}z`).join("");
@@ -84,8 +85,10 @@ let tab = "queue", miniKey = "";
 
 export function drawPlayer() {
   const t = P.now(), playing = P.state.playing;
+  if (pebble.song && !playing) return drawPebble();
+  clearInterval(pebbleTick); pebbleTick = 0;
   mini.hidden = !t;
-  if (!t) { miniKey = ""; document.body.classList.remove("playing"); if (big.open) big.close(); return; }
+  if (!t) { miniKey = ""; document.body.classList.remove("playing"); for (const r of $$(".row.now")) r.classList.remove("now"); if (big.open) big.close(); return; }
   const { song, version: v } = t, key = [song.id, v.id, song.title, song.artist, song.coverUrl?.split("?")[0]].join();
   if (key !== miniKey) {
     miniKey = key;
@@ -99,6 +102,25 @@ export function drawPlayer() {
   for (const r of $$(".row[data-song]")) r.classList.toggle("now", r.dataset.song === song.id);
   tick();
 }
+
+// Pebble spielt gerade einen iTape-Song: dieselbe Leiste, die Knöpfe steuern dann Pebble
+let pebbleTick = 0;
+function drawPebble() {
+  const s = pebble.song, own = lookupSong(s.id), key = "pebble" + [s.id, s.title, s.artist, !!own].join();
+  mini.hidden = false;
+  if (key !== miniKey) {
+    miniKey = key;
+    const inner = html`<span class="cover"><img src="${own ? picture(own) : s.cover || art.url(art.of(s.id))}" alt=""></span><span style="min-width:0"><b class="cut">${s.title}</b><span class="sub cut">Läuft über Pebble${s.artist ? " · " + s.artist : ""}</span></span>`;
+    mini.innerHTML = html`${own ? html`<a class="what" href="#/song/${s.id}">${inner}</a>` : html`<div class="what">${inner}</div>`}
+      <button class="icon" data-act="pebble-toggle"></button><button class="icon" data-act="pebble-next" aria-label="Weiter mit Spotify" title="Weiter mit Spotify">${icon("next")}</button><span class="run on"></span>`;
+  }
+  const b = $('[data-act="pebble-toggle"]', mini); b.innerHTML = icon(s.playing ? "pause" : "play"); b.setAttribute("aria-label", s.playing ? "Pause" : "Abspielen");
+  for (const r of $$(".row[data-song]")) r.classList.toggle("now", r.dataset.song === s.id);
+  const run = () => { if (pebble.song && miniKey.startsWith("pebble")) mini.style.setProperty("--p", (pebble.song.dur ? (pebble.position() / pebble.song.dur) * 100 : 0) + "%"); };
+  run(); pebbleTick ||= setInterval(run, 500);
+}
+let lookupSong = () => null;
+export const setPebbleLookup = (fn) => { lookupSong = fn; };
 
 // Das Cover wächst beim Öffnen aus der kleinen Leiste nach vorn und beim Schließen wieder zurück.
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -184,7 +206,7 @@ export function tick() {
     // Nur die Anzeige unter dem Cover rollt mit, die Seite selbst bleibt stehen
     if (on && cur >= 0 && box.dataset.cur !== String(cur)) { box.dataset.cur = cur; if (box.closest(".karaoke")) box.scrollTo({ top: ls[cur].offsetTop - box.clientHeight / 2 + ls[cur].offsetHeight / 2, behavior: calm.matches ? "instant" : "smooth" }); }
   }
-  mini.style.setProperty("--p", pc + "%");
+  if (!miniKey.startsWith("pebble")) mini.style.setProperty("--p", pc + "%");
   for (const f of $$(".talk")) { const i = $("[name=body]", f); if (i) i.placeholder = "Kommentar bei " + time(t?.version.id === f.dataset.version ? pos : 0); }
   // Kommentare erscheinen beim Abspielen an ihrer Stelle, jeweils ein paar Sekunden lang
   const live = $(".live-say", big);

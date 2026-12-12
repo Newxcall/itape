@@ -1,3 +1,6 @@
+- Am PC: Spielt Pebble einen iTape-Song zwischen Spotify-Songs, siehst du ihn jetzt auch in iTape und kannst ihn dort anhalten oder überspringen
+- Ist deine iTape-Version veraltet, steht das jetzt oben auf jeder Seite, mit einem Knopf zum Updaten
+- Am PC: Updates kommen jetzt immer vollständig an, und der Launcher sieht, welche Version wirklich läuft
 - Zu Playlist hinzufügen: jetzt als Knopf auf der Songseite, in Discover, in geteilten Playlists und im großen Player
 - Am PC: Pebble zeigt den Songtext des laufenden iTape-Songs mit an (Songtext mit Zeitangaben)
 - Songs als Versionen zusammenfassen („Phase 1.3“ bis „1.8“ werden ein Song) und Versionen wieder als eigenen Song abtrennen

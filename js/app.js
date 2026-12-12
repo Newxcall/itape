@@ -7,10 +7,11 @@ import * as local from "./local.js";
 import * as push from "./push.js";
 import * as art from "./art.js";
 import * as update from "./update.js";
-import { cover, picture, wave, comments, drawPlayer, openBig, closeBig, setTab, tick, sound, sections, abTap, nextRate, lyrics, parseLyrics, plainLyrics, toLrc, hasStamps, retime, setCurveTab } from "./parts.js";
+import { cover, picture, wave, comments, drawPlayer, openBig, closeBig, setTab, tick, sound, sections, abTap, nextRate, lyrics, parseLyrics, plainLyrics, toLrc, hasStamps, retime, setCurveTab, setPebbleLookup } from "./parts.js";
 import { Zip, clean } from "./zip.js";
 import * as qr from "./qr.js";
 import * as bounce from "./bounce.js";
+import * as pebble from "./pebble.js";
 import { versionGroups, suffixOf } from "./names.js";
 import { $, $$, html, icon, time, mb, store, toast, menu, form, field, openSheet, closeSheet } from "./util.js";
 
@@ -425,7 +426,7 @@ const pages = {
       ${n ? sec("Sicherung", html`<p class="muted" style="margin:8px 0 12px">Alle Songs mit Bild, Songtext, Notizen und Kommentaren als ZIP-Datei. Bei vielen Songs dauert das etwas.</p><label class="check"><input type="checkbox" id="zipall">Alle Versionen, nicht nur die aktuelle</label><p style="margin-top:12px"><button class="btn btn-ghost" data-act="backup">Sicherung herunterladen</button></p>`) : ""}
       ${sec("Konto", on ? html`<p class="muted" style="margin:8px 0 14px">${api.email()}</p><div class="row-btns"><button class="btn btn-ghost" data-act="logout">Abmelden</button>${p.boss ? "" : html`<button class="btn btn-danger" data-act="account-del">Konto löschen</button>`}</div>`
         : html`<p class="muted" style="margin:8px 0 14px">Ohne Konto liegen deine Songs nur auf diesem Gerät. Mit Konto hast du sie überall und kannst sie teilen.</p><div class="row-btns"><a class="btn btn-main" href="#/anmelden/neu">Konto erstellen</a><a class="btn btn-ghost" href="#/anmelden">Anmelden</a></div>`)}
-      ${update.state.now ? sec("Version", html`<p class="muted" style="margin:8px 0 14px">iTape ${update.state.now}${update.ready() ? `, ${update.state.next} ist verfügbar.` : " ist aktuell."}</p>${update.ready() ? html`<button class="btn btn-main" data-act="update">Updaten</button>` : ""}`) : ""}
+      ${update.state.now ? sec("Version", html`<p class="muted" style="margin:8px 0 14px">iTape ${update.state.now}${update.outdated() ? ` ist veraltet, ${update.outdated()} ist verfügbar.` : " ist aktuell."}</p>${update.outdated() ? html`<button class="btn btn-main" data-act="${update.ready() ? "update" : "update-now"}">Updaten</button>` : ""}`) : ""}
       ${sec("Design", html`<div class="row-btns" style="margin-top:12px">${[["dark", "Dunkel"], ["light", "Hell"]].map(([k, t]) => html`<button class="btn btn-ghost" data-act="theme" data-t="${k}" aria-pressed="${NCTheme.get() === k}">${t}</button>`)}</div>`)}
       <nav class="legal-links" aria-label="Rechtliches">${LEGAL.map(([f, t]) => html`<a href="${f}.html">${t}</a>`)}</nav></div>`;
   },
@@ -822,11 +823,22 @@ function bar(name, arg, out, sub) {
   $("#bar").innerHTML = html`<div>${l}</div><div>${r}</div>`;
 }
 
+// ---------- Veraltete Version ----------
+function oldBar() {
+  const v = update.outdated(), el = $("#old");
+  el.hidden = !v;
+  if (v) el.innerHTML = html`<span>Deine iTape-Version ist veraltet (${update.state.now}). Neu ist ${v}.</span><button class="btn" data-act="update-now">Updaten</button>`;
+}
+async function runUpdate() {
+  try { if (!await update.force()) toast(update.outdated() ? "Das Update wird gerade noch verteilt. Versuche es in ein paar Minuten noch einmal." : `iTape ${update.state.now} ist aktuell.`); }
+  catch { toast("Das Update ließ sich nicht laden. Prüfe dein Internet und versuche es noch einmal."); }
+}
+
 // ---------- Wegweiser ----------
 let lastRoute = null;
 function render() {
   if (location.hash === "#preis") { store.del("pay"); location.replace("#/einstellungen"); } // Bezahlseite abgebrochen
-  if (location.hash === "#update") { location.replace("#/"); toast("iTape sucht nach dem Update."); update.force().catch(() => toast("Das Update ließ sich nicht laden.")); }
+  if (location.hash === "#update") { location.replace("#/"); toast("iTape sucht nach dem Update."); runUpdate(); }
   const join = location.hash.match(/^#j=([\w-]+)$/);
   if (join) { sessionStorage.setItem("tapes.join", join[1]); if (!api.loggedIn()) toast("Melde dich an, dann kannst du der Playlist beitreten."); location.replace(api.loggedIn() ? "#/" : "#/anmelden"); return; }
   const hash = location.hash.slice(1), share = hash.match(/^s=([\w-]+)(?:\/(.+))?$/);
@@ -1055,6 +1067,7 @@ const actions = {
       <a class="plan-line" href="#/einstellungen"><b class="cut">${api.loggedIn() ? api.email() : "Ohne Konto"}</b><span class="sub">${p.boss ? "Besitzer, " + count(lib.songs.length) : `${p.abo ? "Abo aktiv" : "Gratis"}, ${lib.songs.length} von ${p.limit ?? 20} Songs`}</span></a>`;
     drawer.showModal();
   },
+  async "update-now"(d, b) { if (b) b.disabled = true; toast("Das Update wird geladen."); await runUpdate(); if (b) b.disabled = false; },
   async update() {
     const l = (await update.notes()).split("\n").map((x) => x.replace(/^- /, "").trim()).filter(Boolean);
     form("iTape " + update.state.next, html`<ul class="news">${l.map((n) => html`<li>${n}</li>`)}</ul>`, "Updaten", update.apply, false, "Später");
@@ -1133,6 +1146,8 @@ const actions = {
   fav: (d) => fav(song(d.id)),
   share: (d) => send(d.kind, d.id),
   "comment-del": (d) => form("Kommentar löschen?", "", "Löschen", () => act("comment_delete", { id: d.id }), true),
+  "pebble-toggle": () => pebble.send("toggle"),
+  "pebble-next": () => pebble.send("next"),
   "bounce-pick": () => bounce.pick(),
   "bounce-off": () => bounce.off(),
   logout: () => form("Abmelden?", html`<p class="muted">Offline gespeicherte Songs werden von diesem Gerät entfernt.</p>`, "Abmelden", async () => {
@@ -1368,6 +1383,8 @@ function splash() {
 // ---------- Start ----------
 P.setup({ lookup, refresh: reload, notify: drawPlayer, tick, listened, report: curveReport });
 setCurveTab(curveTab);
+setPebbleLookup((id) => lib.songs.find((s) => s.id === id));
+pebble.setup((fresh) => { if (fresh && P.state.playing) P.toggle(); drawPlayer(); }); // nie zwei Songs gleichzeitig
 bounce.setup({ lib: () => lib, reload: async () => { await reload(); render(); }, changed: () => { if (location.hash === "#/einstellungen") render(); } });
 up.onDone(async (all, ids, target) => {
   await reload();
@@ -1383,4 +1400,4 @@ if (api.loggedIn()) push.renew();
 splash();
 // Ein geteilter Link landet im schon offenen App-Fenster
 window.launchQueue?.setConsumer((p) => { const h = p.targetURL && new URL(p.targetURL).hash; if (/^#(s=|\/profil\/)/.test(h)) location.hash = h; });
-update.init(() => { if (update.ready() || location.hash === "#/einstellungen") render(); }).catch(() => {});
+update.init(() => { oldBar(); if (update.ready() || location.hash === "#/einstellungen") render(); }).catch(() => {});

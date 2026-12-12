@@ -3,6 +3,7 @@ import { full } from "./api.js";
 import * as art from "./art.js";
 import * as offline from "./offline.js";
 import { toast, store } from "./util.js";
+import * as pebble from "./pebble.js";
 
 // Zwei Abspieler: Bei einem Übergang klingt der alte Song im zweiten aus, während der neue beginnt.
 const a1 = document.getElementById("audio"), a2 = a1.cloneNode();
@@ -258,7 +259,7 @@ on("timeupdate", () => {
   maybeFade(); tick();
 });
 on("seeked", () => { posState(); tick(); });
-on("playing", () => { retried = false; state.playing = true; if (ms) ms.playbackState = "playing"; posState(); notify(); });
+on("playing", () => { if (pebble.song) pebble.send("stop"); retried = false; state.playing = true; if (ms) ms.playbackState = "playing"; posState(); notify(); });
 on("pause", () => { if (audio.ended || audio.error) return; curveSend(); state.playing = false; if (ms) ms.playbackState = "paused"; notify(); });
 on("ended", () => {
   heard = 0; if (curve?.key === now()?.version.id) curveSend(true);
