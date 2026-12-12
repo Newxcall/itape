@@ -79,22 +79,29 @@ export function comments(song, v, canDelete) {
     ${canDelete ? html`<p class="small muted" style="margin-top:8px">Kommentare sehen auch alle, mit denen du den Song teilst. Mit dem Haken machst du sie zur erledigten Aufgabe.</p>` : ""}</div>`;
 }
 
+// Party: Knopf mit Leuten. Läuft gerade keine, startet er eine.
+const partyOn = () => P.party(), crowd = (p) => p.n > 1 ? `${p.n} Leute` : "Leute einladen";
+const partyIcon = (cls = "") => { const p = partyOn(); return html`<button class="icon ${cls} ${p ? "lit" : ""}" data-act="party" aria-label="${p ? "Party, " + crowd(p) : "Party starten"}" title="${p ? "Party, " + crowd(p) : "Party starten"}">${icon("people")}</button>`; };
+
 // ---------- Player-Anzeigen ----------
 const mini = $("#mini"), big = $("#player");
 let tab = "queue", miniKey = "";
 
 export function drawPlayer() {
   const t = P.now(), playing = P.state.playing;
-  if (pebble.song && !playing) return drawPebble();
+  if (pebble.song && !playing && !partyOn()) return drawPebble();
   clearInterval(pebbleTick); pebbleTick = 0;
-  mini.hidden = !t;
-  if (!t) { miniKey = ""; document.body.classList.remove("playing"); for (const r of $$(".row.now")) r.classList.remove("now"); if (big.open) big.close(); return; }
-  const { song, version: v } = t, key = [song.id, v.id, song.title, song.artist, song.coverUrl?.split("?")[0]].join();
+  const pt = partyOn();
+  mini.hidden = !t && !pt;
+  if (!t) { miniKey = ""; document.body.classList.remove("playing"); for (const r of $$(".row.now")) r.classList.remove("now"); if (big.open) big.close();
+    if (pt) mini.innerHTML = html`<button class="what" data-act="party"><span class="cover party-tile">${icon("people")}</span><span style="min-width:0"><b class="cut">${pt.label}</b><span class="sub cut">Tippe einen Song an, dann läuft er bei allen</span></span></button>${partyIcon()}`;
+    return; }
+  const { song, version: v } = t, key = [song.id, v.id, song.title, song.artist, song.coverUrl?.split("?")[0], v.peaks.length, pt && pt.label + pt.n].join();
   if (key !== miniKey) {
     miniKey = key;
-    mini.innerHTML = html`<button class="what" data-act="big" aria-label="Player öffnen">${cover(song, true)}<span style="min-width:0"><b class="cut">${song.title}</b><span class="sub cut">${song.artist || v.label}</span></span></button>
+    mini.innerHTML = html`<button class="what" data-act="big" aria-label="Player öffnen">${cover(song, true)}<span style="min-width:0"><b class="cut">${song.title}</b><span class="sub cut">${pt ? html`<span class="party-on">${pt.label}${pt.n > 1 ? `, ${pt.n} Leute` : ""}</span>` : song.artist || v.label}</span></span></button>
       <button class="icon only-wide" data-act="prev" aria-label="Zurück">${icon("prev")}</button><button class="icon" data-act="toggle"></button><button class="icon" data-act="next" aria-label="Weiter">${icon("next")}</button>
-      <div class="mid num"><span class="t-now"></span>${wave(song, v, false)}<span>${time(v.duration)}</span><input class="vol" type="range" min="0" max="1" step="0.01" value="${P.volume()}" aria-label="Lautstärke"></div><span class="run"></span>`;
+      <div class="mid num"><span class="t-now"></span>${wave(song, v, false)}<span>${time(v.duration)}</span><input class="vol" type="range" min="0" max="1" step="0.01" value="${P.volume()}" aria-label="Lautstärke"></div>${partyIcon(pt ? "" : "only-wide")}<span class="run"></span>`;
   }
   if (big.open) drawBig();
   for (const b of $$('[data-act="toggle"]')) { b.innerHTML = icon(playing ? "pause" : "play"); b.setAttribute("aria-label", playing ? "Pause" : "Abspielen"); }
@@ -129,7 +136,10 @@ function morph(from, change, to) {
   const tag = (el, n) => { if (el) el.style.viewTransitionName = n; };
   tag(from(), "art"); big.classList.add("morph");
   const t = document.startViewTransition(() => { tag(from(), ""); change(); tag(to(), "art"); });
-  t.ready.catch(() => {}); t.finished.catch(() => {}).finally(() => { tag(to(), ""); big.classList.remove("morph"); });
+  // Der Browser verschluckt Klicks, solange das Cover wächst. Deshalb: Bewegung beenden und den Klick nachholen.
+  const hurry = (e) => { if (e.target !== document.documentElement) return; t.skipTransition(); t.finished.finally(() => requestAnimationFrame(() => document.elementFromPoint(e.clientX, e.clientY)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY })))); };
+  addEventListener("click", hurry, true);
+  t.ready.catch(() => {}); t.finished.catch(() => {}).finally(() => { removeEventListener("click", hurry, true); tag(to(), ""); big.classList.remove("morph"); });
 }
 const small = () => $(".cover", mini), large = () => $(".big .cover", big);
 export function openBig() {
@@ -147,12 +157,12 @@ function drawBig() {
   // Wer gerade einen Kommentar schreibt, wird nicht unterbrochen
   const a = document.activeElement;
   if (big.contains(a) && a.matches(".say input") && a.value) return;
-  const { song, version: v } = P.now(), q = P.state.queue, up = q.slice(P.state.index + 1);
+  const pt = partyOn(), { song, version: v } = P.now(), q = P.state.queue, up = q.slice(P.state.index + 1);
   // Das Cover bleibt stehen, solange derselbe Song läuft. So laufen die Animationen ohne Sprung weiter.
-  const art = song.id + !!song.link + (song.coverUrl?.split("?")[0] ?? "");
+  const art = song.id + !!song.link + !!pt + (song.coverUrl?.split("?")[0] ?? "");
   if (big.dataset.art !== art || !$(".rest", big)) {
     big.innerHTML = html`<div class="in"><div class="bar-top"><button class="icon" data-act="small" aria-label="Player schließen">${icon("close")}</button>
-      ${html`<div><button class="icon" data-act="timer" aria-label="Schlaf-Timer" title="Schlaf-Timer">${icon("moon")}</button>${song.team || song.clip || song.vote ? "" : html`<button class="icon" data-act="to-list" data-id="${song.id}" aria-label="Zu Playlist hinzufügen" title="Zu Playlist hinzufügen">${icon("tolist")}</button>`}${song.link || song.team ? "" : html`<button class="icon" data-act="share" data-kind="song" data-id="${song.id}" aria-label="Song senden">${icon("share")}</button>`}<button class="icon" data-act="menu" data-id="${song.id}" aria-label="Mehr">${icon("more")}</button></div>`}</div>
+      ${html`<div>${partyIcon("party-btn")}<button class="icon" data-act="timer" aria-label="Schlaf-Timer" title="Schlaf-Timer">${icon("moon")}</button>${song.team || song.clip || song.vote ? "" : html`<button class="icon" data-act="to-list" data-id="${song.id}" aria-label="Zu Playlist hinzufügen" title="Zu Playlist hinzufügen">${icon("tolist")}</button>`}${song.link || song.team ? "" : html`<button class="icon" data-act="share" data-kind="song" data-id="${song.id}" aria-label="Song senden">${icon("share")}</button>`}<button class="icon" data-act="menu" data-id="${song.id}" aria-label="Mehr">${icon("more")}</button></div>`}</div>
       <div class="left"><div class="big ${big.dataset.art && big.dataset.art !== art && !big.classList.contains("morph") ? "swap" : ""}"><span class="disc" aria-hidden="true"></span>${cover(song, true)}</div><div class="karaoke"></div></div><div class="rest"></div></div>`;
     big.dataset.art = art; big.dataset.kara = "";
   }
@@ -170,18 +180,21 @@ function drawBig() {
   if (tab === "text" && !song.lyrics) tab = "queue";
   const ownSong = !song.link && !song.team && curveTab;
   if (tab === "curve" && !ownSong) tab = "queue";
-  const r = P.state.repeat, vers = song.versions.length > 1 && !song.link && !song.team ? [...song.versions].reverse() : [];
+  const r = P.state.repeat, vers = pt ? [] : song.versions.length > 1 && !song.link && !song.team ? [...song.versions].reverse() : [];
   $(".rest", big).innerHTML = html`<div><p class="title">${song.title}</p><p class="muted">${[song.artist, song.versions.length > 1 || v.label !== "Version 1" ? v.label : "", sound(v)].filter(Boolean).join(" · ")}</p>
+      ${pt ? html`<button class="party-pill" data-act="party">${icon("people")}<span class="cut">${pt.label}, ${crowd(pt)}</span></button>` : ""}
       ${vers.length ? html`<div class="chips vers" role="group" aria-label="Version vergleichen">${vers.map((x) => html`<button data-act="ver" data-v="${x.id}" aria-pressed="${x.id === v.id}">${x.label}</button>`)}</div>` : ""}
       <div style="margin-top:18px">${wave(song, v)}<div class="times num"><span class="t-now"></span><span>${time(v.duration)}</span></div><p class="live-say small" aria-live="polite"></p>${sections(song, v)}</div>
-      <div class="controls" style="margin-top:6px"><button class="icon mode ${P.state.shuffle ? "lit" : ""}" data-act="mode-shuffle" aria-pressed="${P.state.shuffle}" aria-label="Zufällig" title="Zufällig">${icon("shuffle")}</button><button class="icon" data-act="prev" aria-label="Zurück">${icon("prev")}</button><button class="icon play" data-act="toggle"></button><button class="icon" data-act="next" aria-label="Weiter">${icon("next")}</button><button class="icon mode ${r !== "off" ? "lit" : ""}" data-act="mode-repeat" aria-label="${REPEAT[r]}" title="${REPEAT[r]}">${icon(r === "one" ? "repeat1" : "repeat")}</button></div>${tools()}</div>
+      <div class="controls" style="margin-top:6px"><button class="icon mode ${P.state.shuffle && !pt ? "lit" : ""}" data-act="mode-shuffle" aria-pressed="${P.state.shuffle && !pt}" aria-label="${pt ? "Warteschlange mischen" : "Zufällig"}" title="${pt ? "Warteschlange mischen" : "Zufällig"}">${icon("shuffle")}</button><button class="icon" data-act="prev" aria-label="Zurück">${icon("prev")}</button><button class="icon play" data-act="toggle"></button><button class="icon" data-act="next" aria-label="Weiter">${icon("next")}</button>${pt ? html`<button class="icon mode" data-act="party" aria-label="Leute einladen" title="Leute einladen">${icon("people")}</button>` : html`<button class="icon mode ${r !== "off" ? "lit" : ""}" data-act="mode-repeat" aria-label="${REPEAT[r]}" title="${REPEAT[r]}">${icon(r === "one" ? "repeat1" : "repeat")}</button>`}</div>${pt ? "" : tools()}</div>
     <div><div class="seg" role="tablist"><button role="tab" data-act="tab" data-tab="queue" aria-selected="${tab === "queue"}">Als Nächstes</button>
-        <button role="tab" data-act="tab" data-tab="talk" aria-selected="${tab === "talk"}">Kommentare</button>${song.lyrics ? html`<button role="tab" data-act="tab" data-tab="text" aria-selected="${tab === "text"}">Songtext</button>` : ""}${ownSong ? html`<button role="tab" data-act="tab" data-tab="curve" aria-selected="${tab === "curve"}">Hörkurve</button>` : ""}</div>
+        ${v.id.startsWith("party-") ? "" : html`<button role="tab" data-act="tab" data-tab="talk" aria-selected="${tab === "talk"}">Kommentare</button>`}${song.lyrics ? html`<button role="tab" data-act="tab" data-tab="text" aria-selected="${tab === "text"}">Songtext</button>` : ""}${ownSong ? html`<button role="tab" data-act="tab" data-tab="curve" aria-selected="${tab === "curve"}">Hörkurve</button>` : ""}</div>
       <div style="padding-top:12px">${tab === "curve" ? curveTab(song, v) : tab === "text" ? html`${lyrics(song, v)}${!song.link && !song.team ? html`<p style="margin-top:14px"><button class="btn btn-ghost" data-act="lyr-edit" data-id="${song.id}">Songtext bearbeiten</button></p>` : ""}` : tab === "talk" ? comments(song, v, !song.link && !song.team) : up.length
-        ? html`<ul class="rows" style="border:0">${up.map((i, n) => { const r = P.resolve(i); return r && html`<li class="row"><button class="open" data-act="jump" data-i="${P.state.index + 1 + n}">${cover(r.song)}<span style="min-width:0"><b class="cut">${r.song.title}</b><span class="sub cut">${r.song.artist}</span></span></button>
-            <button class="icon" data-act="unqueue" data-i="${P.state.index + 1 + n}" aria-label="${r.song.title} aus der Warteschlange nehmen">${icon("x")}</button></li>`; })}</ul>`
-        : html`<p class="muted">Danach kommt nichts mehr.</p>`}</div></div>`;
+        ? html`<ul class="rows" style="border:0">${up.map((i, n) => { const r = P.resolve(i); return r && html`<li class="row"><button class="open" data-act="jump" data-i="${P.state.index + 1 + n}">${cover(r.song)}<span style="min-width:0"><b class="cut">${r.song.title}</b><span class="sub cut">${[r.song.artist, i.by && !i.bg ? "von " + i.by : ""].filter(Boolean).join(" · ")}</span></span></button>
+            ${pt && !pt.can(i) ? "" : html`<button class="icon" data-act="unqueue" data-i="${P.state.index + 1 + n}" aria-label="${r.song.title} aus der Warteschlange nehmen">${icon("x")}</button>`}</li>`; })}</ul>`
+        : html`<p class="muted">${pt ? "Danach kommt nichts mehr. Über „Mehr“ bei einem Song fügt ihr etwas hinzu." : "Danach kommt nichts mehr."}</p>`}</div></div>`;
+  const pb = $(".party-btn", big); if (pb) pb.outerHTML = partyIcon("party-btn");
   const tb = $('[data-act="timer"]', big), z = P.sleeping();
+  if (tb) tb.hidden = !!pt;
   tb?.classList.toggle("on", !!z); tb?.setAttribute("title", z === "end" ? "Stoppt nach diesem Song" : z ? `Stoppt in ${z} Min.` : "Schlaf-Timer");
 }
 

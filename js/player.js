@@ -18,6 +18,25 @@ let curve = null, report = () => {}; // Hörkurve des laufenden Durchgangs: Seku
 let timer = 0, timerAt = 0, endOfSong = false; // Schlaf-Timer
 let loadNo = 0, blobUrl = null, prepared = null, retried = false, wantSeek = 0;
 
+// ---------- Party ----------
+// In einer Party gibt es nur noch eine Warteschlange für alle. Dann leitet der Player jeden Knopfdruck an party.js weiter und zeigt deren Stand.
+let remote = null, mirrored = "";
+export const party = () => remote;
+export function setParty(r) {
+  remote = r; mirrored = "";
+  state.queue = []; state.index = -1; state.playing = false;
+  if (!r) { tellPc(null); if (ms) ms.metadata = null; }
+  notify();
+}
+export function mirror(queue, playing) {
+  state.queue = queue; state.index = queue.length ? 0 : -1; state.playing = playing;
+  const t = now(), k = t ? queue[0].k : "";
+  if (k !== mirrored) { mirrored = k; if (t) session(t); else tellPc(null); }
+  if (ms) ms.playbackState = playing ? "playing" : "paused";
+  notify();
+}
+export const pulse = () => tick();
+
 export function setup(o) { ({ lookup, refresh, notify, tick, listened } = o); report = o.report ?? report; }
 
 // ---------- Hörkurve ----------
@@ -86,7 +105,7 @@ export function resolve(item) {
   return version ? { song, version } : null;
 }
 export const now = () => resolve(state.queue[state.index]);
-export const position = () => wantSeek || audio.currentTime || 0;
+export const position = () => remote ? remote.position() : wantSeek || audio.currentTime || 0;
 export const duration = () => now()?.version.duration || (Number.isFinite(audio.duration) ? audio.duration : 0);
 
 function setSrc(src, at, isBlob) {
@@ -139,6 +158,7 @@ function mixRest() {
   state.queue = [cur, ...mix(state.queue.filter((_, i) => i !== state.index))]; state.index = 0;
 }
 export function setShuffle(on) {
+  if (remote) return remote.shuffle();
   state.shuffle = on; store.set("shuffle", on);
   if (state.index >= 0 && state.queue.length > 1) {
     if (on) mixRest();
@@ -176,34 +196,41 @@ function stopTail() {
   if (tailBlob) { URL.revokeObjectURL(tailBlob); tailBlob = null; }
 }
 
-export function play(queue, index = 0, at = 0) {
+export function play(queue, index = 0, at = 0, keep = false) {
+  if (remote) {
+    const rest = state.shuffle ? mix(queue.filter((_, i) => i !== index)) : queue.slice(index + 1);
+    return remote.play([queue[index], ...rest], at);
+  }
   state.queue = queue; state.index = index; order = null;
-  if (state.shuffle && queue.length > 1) mixRest();
+  if (state.shuffle && queue.length > 1 && !keep) mixRest();
   load(at);
 }
 // Andere Version desselben Songs an derselben Stelle (zum Vergleichen)
 export function switchVersion(v) {
   const it = state.queue[state.index];
-  if (!it || now()?.version.id === v) return;
+  if (remote || !it || now()?.version.id === v) return;
   it.version = v; load(position());
 }
-export function jump(i) { state.index = i; load(); }
+export function jump(i) { if (remote) return remote.jump(i); state.index = i; load(); }
 export function toggle() {
+  if (remote) return remote.toggle();
   if (!now()) return;
   if (!audio.paused) return pause();
   if (!audio.src || audio.error) return load(position());
   audio.play().catch(() => load(position()));
 }
-export function next() { const i = nextIndex(); if (i >= 0) { state.index = i; load(); } }
-function pause() { stopTail(); audio.pause(); }
-export function prev() { if (audio.currentTime > 4 || state.index <= 0) seek(0); else { state.index--; load(); } }
+export function next() { if (remote) return remote.next(); const i = nextIndex(); if (i >= 0) { state.index = i; load(); } }
+function pause() { if (remote) return state.playing && remote.toggle(); stopTail(); audio.pause(); }
+export function prev() { if (remote) return remote.prev(); if (audio.currentTime > 4 || state.index <= 0) seek(0); else { state.index--; load(); } }
 export function seek(sec) {
+  if (remote) return remote.seek(sec);
   if (audio.readyState > 0) { wantSeek = 0; audio.currentTime = Math.min(sec, audio.duration || sec); } else wantSeek = sec;
   tick(); posState();
 }
-export function addNext(item) { if (state.index < 0) return play([item]); state.queue.splice(state.index + 1, 0, item); prepareNext(); notify(); }
-export function removeAt(i) { if (i === state.index) return; state.queue.splice(i, 1); if (i < state.index) state.index--; prepareNext(); notify(); }
+export function addNext(item) { if (remote) return remote.add(item); if (state.index < 0) return play([item]); state.queue.splice(state.index + 1, 0, item); prepareNext(); notify(); }
+export function removeAt(i) { if (remote) return remote.remove(i); if (i === state.index) return; state.queue.splice(i, 1); if (i < state.index) state.index--; prepareNext(); notify(); }
 export function stop() {
+  if (remote) return remote.stop();
   stopTail(); loadNo++; audio.pause(); audio.removeAttribute("src"); audio.load(); if (loop) setLoop();
   state.queue = []; state.index = -1; state.playing = false; wantSeek = 0;
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = null;
@@ -212,7 +239,7 @@ export function stop() {
 }
 // Nach Änderungen an der Bibliothek: gelöschte Songs aus der Warteschlange nehmen.
 export function cleanQueue() {
-  if (state.index < 0) return;
+  if (remote || state.index < 0) return;
   if (!now()) return stop();
   const cur = state.queue[state.index];
   state.queue = state.queue.filter((i) => resolve(i)); state.index = state.queue.indexOf(cur);
@@ -245,7 +272,7 @@ function posState() {
   if (ms?.setPositionState && Number.isFinite(d) && d > 0) try { ms.setPositionState({ duration: d, position: Math.min(audio.currentTime, d), playbackRate: settings.rate }); } catch { /* egal */ }
 }
 export function handlers() {
-  if (ms) for (const [name, fn] of Object.entries({ play: () => audio.paused && toggle(), pause: () => pause(), previoustrack: prev, nexttrack: next, seekto: (e) => seek(e.seekTime) })) {
+  if (ms) for (const [name, fn] of Object.entries({ play: () => remote ? !state.playing && remote.toggle() : audio.paused && toggle(), pause: () => pause(), previoustrack: prev, nexttrack: next, seekto: (e) => seek(e.seekTime) })) {
     try { ms.setActionHandler(name, fn); } catch { /* kennt dieser Browser nicht */ }
   }
 }

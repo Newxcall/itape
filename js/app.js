@@ -30,7 +30,7 @@ const songs = () => guest ? guest.data?.songs ?? [] : lib.songs;
 const song = (id) => songs().find((s) => s.id === id);
 const publicSongs = new Map(), lists = {}; // Songs aus Discover und Profilen, dazu ihre Reihenfolge je Liste
 // Für den Player: findet auch Songs, deren Seite gerade nicht offen ist
-const lookup = (id) => song(id) ?? lib.songs.find((s) => s.id === id) ?? lib.others?.find((s) => s.id === id) ?? away?.data.songs.find((s) => s.id === id) ?? publicSongs.get(id);
+const lookup = (id) => song(id) ?? lib.songs.find((s) => s.id === id) ?? lib.others?.find((s) => s.id === id) ?? away?.data.songs.find((s) => s.id === id) ?? publicSongs.get(id) ?? party.song(id);
 const currentOf = (s) => s.versions.find((v) => v.id === s.current) ?? s.versions[0];
 
 // ---------- Daten ----------
@@ -349,7 +349,6 @@ const pages = {
       : html`<p class="muted">Hier stehen die Songs, die du zuletzt gehört hast.</p>`}</div>`;
   },
 
-  party: () => party.page(),
   funktionen: () => html`<div class="page"><div class="head"><div><h1>Alle Funktionen</h1><p class="sub">Was iTape kann und wo du es findest</p></div></div>
     <div class="features">${FEATURES.map(([g, l], i) => html`<details data-g="${i}" ${openFeat.has(i) ? "open" : ""}><summary>${g}</summary><dl>${l.map(([n, t]) => html`<dt>${n}</dt><dd>${t}</dd>`)}</dl></details>`)}</div></div>`,
 
@@ -843,7 +842,7 @@ async function runUpdate() {
 }
 
 // ---------- Wegweiser ----------
-let lastRoute = null;
+let lastRoute = null, knock = ""; // knock = Party, zu der gerade jemand eingeladen wurde
 function render() {
   if (location.hash === "#preis") { store.del("pay"); location.replace("#/einstellungen"); } // Bezahlseite abgebrochen
   if (location.hash === "#update") { location.replace("#/"); toast("iTape sucht nach dem Update."); runUpdate(); }
@@ -851,14 +850,10 @@ function render() {
   if (join) { sessionStorage.setItem("tapes.join", join[1]); if (!api.loggedIn()) toast("Melde dich an, dann kannst du der Playlist beitreten."); location.replace(api.loggedIn() ? "#/" : "#/anmelden"); return; }
   const hash = location.hash.slice(1), share = hash.match(/^s=([\w-]+)(?:\/(.+))?$/);
   const room = hash.match(/^party=([\w-]+)$/);
-  if (!room) party.leave();
+  if (room) { knock = room[1]; return location.replace(api.loggedIn() ? "#/" : "#/discover"); } // Einladung: normales iTape, darüber die Frage
   if (guest && guest.token !== share?.[1]) { if (P.now()?.song.link?.token === guest.token) away = guest; guest = null; if (!share) background(); }
   if (share && !guest) { guest = { token: share[1], from: lastRoute === null || lastRoute.startsWith("s=") ? null : "#" + (lastRoute || "/") }; openGuest(pass(share[1])); }
   document.body.classList.toggle("guest", !!guest);
-  if (room) {
-    if (hash !== lastRoute) { drawer.close(); closeBig(); closeSheet(); scrollTo(0, 0); }
-    lastRoute = hash; party.show(room[1]); return drawPlayer();
-  }
   const [, page = "", arg] = hash.split("/"), name = pages[page] ? page : "library", route = hash, out = !guest && name === "anmelden";
   if (out && api.loggedIn()) { location.hash = "#/"; return; }
   const a = document.activeElement;
@@ -870,11 +865,12 @@ function render() {
   else main.innerHTML = guest ? guestView(share[2]) : pages[name](arg);
   if (!guest && !out && name === "hochladen") up.mount();
   mountPromo();
-  document.title = guest?.data?.title || (out ? "Anmelden" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", discover: "Discover", profil: "Profil", statistik: "Statistik", likes: "Lieblingssongs", aufgaben: "Aufgaben", papierkorb: "Papierkorb", verlauf: "Zuletzt gehört", songs: "Alle Songs", hochladen: "Hochladen", einstellungen: "Einstellungen", zuhoerer: "Zuhörer", hoerkurven: "Hörkurven", funktionen: "Alle Funktionen", party: "Party" }[name] ?? "iTape"));
+  document.title = guest?.data?.title || (out ? "Anmelden" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", discover: "Discover", profil: "Profil", statistik: "Statistik", likes: "Lieblingssongs", aufgaben: "Aufgaben", papierkorb: "Papierkorb", verlauf: "Zuletzt gehört", songs: "Alle Songs", hochladen: "Hochladen", einstellungen: "Einstellungen", zuhoerer: "Zuhörer", hoerkurven: "Hörkurven", funktionen: "Alle Funktionen" }[name] ?? "iTape"));
   if (route !== lastRoute) { drawer.close(); if (lastRoute !== null) main.focus({ preventScroll: true }); scrollTo(0, 0); closeBig(); closeSheet(); }
   const fresh = route !== lastRoute, slug = arg || lib.profile?.slug;
   lastRoute = route;
   drawPlayer();
+  if (knock) { const k = knock; knock = ""; party.door(k); }
   if (guest || out) return;
   const j = api.loggedIn() && sessionStorage.getItem("tapes.join");
   if (j) { sessionStorage.removeItem("tapes.join"); joinList(j); }
@@ -996,7 +992,7 @@ const actions = {
   "account-del": () => form("Konto löschen?", html`<p class="muted">Alle deine Songs, Playlists und Teilen-Links werden endgültig gelöscht.</p>`, "Endgültig löschen", async () => { await call("account_delete"); await leave(); toast("Dein Konto ist gelöscht."); }, true),
   toggle: P.toggle, next: P.next, prev: P.prev, big: openBig, small: closeBig,
   tab: (d) => setTab(d.tab), jump: (d) => P.jump(+d.i), unqueue: (d) => P.removeAt(+d.i),
-  "mode-shuffle"() { P.setShuffle(!P.state.shuffle); toast(P.state.shuffle ? "Zufällige Reihenfolge an." : "Zufällige Reihenfolge aus."); },
+  "mode-shuffle"() { if (P.party()) return P.setShuffle(true); P.setShuffle(!P.state.shuffle); toast(P.state.shuffle ? "Zufällige Reihenfolge an." : "Zufällige Reihenfolge aus."); },
   "mode-repeat"() { const n = { off: "all", all: "one", one: "off" }[P.state.repeat]; P.setRepeat(n); toast({ off: "Wiederholen aus.", all: "Alle Songs werden wiederholt.", one: "Dieser Song wird wiederholt." }[n]); },
   ver: (d) => P.switchVersion(d.v),
   mark(d) { if (P.now()?.version.id === d.v) P.seek(+d.at); else P.play([{ song: d.song, version: d.v }], 0, +d.at); },
@@ -1074,13 +1070,15 @@ const actions = {
   theme(d) { NCTheme.set(d.t); render(); },
   nav() {
     const p = lib.plan ?? {}, tasks = lib.songs.reduce((a, s) => a + s.comments.filter((c) => !c.done).length, 0);
-    const go = [["lib", "Bibliothek", "#/"], ["globe", "Discover", "#/discover"], ["list", "Alle Songs", "#/songs"], ["heart", "Lieblingssongs", "#/likes"], ["tasks", tasks ? `Aufgaben (${tasks})` : "Aufgaben", "#/aufgaben"], ["clock", "Zuletzt gehört", "#/verlauf"], api.loggedIn() && ["wave", "Hörkurven", "#/hoerkurven"], api.loggedIn() && ["people", "Zuhörer", "#/zuhoerer"], ["party", "Party", "#/party"], ["up", "Hochladen", "#/hochladen"], api.loggedIn() && ["trash", "Papierkorb", "#/papierkorb"], ["set", "Einstellungen", "#/einstellungen"]].filter(Boolean);
+    const go = [["lib", "Bibliothek", "#/"], ["globe", "Discover", "#/discover"], ["list", "Alle Songs", "#/songs"], ["heart", "Lieblingssongs", "#/likes"], ["tasks", tasks ? `Aufgaben (${tasks})` : "Aufgaben", "#/aufgaben"], ["clock", "Zuletzt gehört", "#/verlauf"], api.loggedIn() && ["wave", "Hörkurven", "#/hoerkurven"], api.loggedIn() && ["people", "Zuhörer", "#/zuhoerer"], ["up", "Hochladen", "#/hochladen"], api.loggedIn() && ["trash", "Papierkorb", "#/papierkorb"], ["set", "Einstellungen", "#/einstellungen"]].filter(Boolean);
     drawer.innerHTML = html`<div class="sec-head"><span class="brand">iTape</span><button class="icon" data-act="nav-close" aria-label="Menü schließen">${icon("x")}</button></div>
       <nav>${go.map(([ic, t, h]) => html`<a href="${h}" ${(location.hash || "#/") === h ? html`aria-current="page"` : ""}>${icon(ic)}${t}</a>`)}</nav>
+      <nav><button data-act="nav-party">${icon("people")}${P.party() ? "Party und Leute" : lib.party ? "Zurück zur Party" : "Party starten"}</button></nav>
       <div class="lists"><h2>Playlists</h2>${lib.playlists.map((x) => html`<a href="#/playlist/${x.id}">${cover(x.songs.map(lookup).find(Boolean))}<span class="cut">${x.title}</span></a>`)}<button data-act="pl-new"><span class="cover">${icon("plus")}</span>Neue Playlist</button></div>
       <a class="plan-line" href="#/einstellungen"><b class="cut">${api.loggedIn() ? api.email() : "Ohne Konto"}</b><span class="sub">${p.boss ? "Besitzer, " + count(lib.songs.length) : `${p.abo ? "Abo aktiv" : "Gratis"}, ${lib.songs.length} von ${p.limit ?? 20} Songs`}</span></a>`;
     drawer.showModal();
   },
+  "nav-party"() { drawer.close(); actions.party(); },
   async "update-now"(d, b) { if (b) b.disabled = true; toast("Das Update wird geladen."); await runUpdate(); if (b) b.disabled = false; },
   async update() {
     const l = (await update.notes()).split("\n").map((x) => x.replace(/^- /, "").trim()).filter(Boolean);
@@ -1174,7 +1172,7 @@ const actions = {
     menu(s.title, [
       { label: "Zu Playlist hinzufügen", run: () => addTo(s) },
       !d.here && { label: "Details und Versionen", run: () => { closeBig(); location.hash = "#/song/" + s.id; } },
-      { label: "Als Nächstes spielen", run: () => { P.addNext({ song: s.id }); toast("Kommt als Nächstes."); } },
+      queueItem(s),
       { label: s.fav ? "Aus Favoriten entfernen" : "Favorit, offline speichern", run: () => fav(s) },
       { label: "Link, Passwort und Download", run: () => shareSheet("song", s.id) },
       isPublic(s.id) ? { label: "Nicht mehr veröffentlichen", run: () => unpublish(s.id) } : { label: "In Discover veröffentlichen", run: () => publish([s.id]) },
@@ -1216,7 +1214,6 @@ const actions = {
       { label: "Umbenennen", run: () => form("Playlist umbenennen", field("Name", "t", p.title), "Speichern", (f) => act("playlist_save", { ...p, title: f.get("t") })) },
       { label: "Playlist verlassen", bad: true, run: () => form(`„${p.title}“ verlassen?`, html`<p class="muted">Deine Songs darin hören die anderen dann nicht mehr.</p>`, "Verlassen", async () => { await act("playlist_delete", { id: p.id }); location.hash = "#/"; }, true) }]);
     menu(p.title, [
-      p.songs.length > 0 && { label: "Party mit dieser Playlist", run: () => api.loggedIn() ? party.create(p.id) : needAccount("Für eine Party brauchst du ein Konto") },
       api.loggedIn() && { label: "Freunde einladen", run: () => invite(p) },
       { label: KIND[p.kind] ? "Art und Release-Datum" : "Als Album, EP oder Projekt", run: () => form(p.title, projFields(p), "Speichern", (f) => act("playlist_save", { id: p.id, title: p.title, songs: p.songs, kind: f.get("kind"), release: relOf(f) })) },
       api.loggedIn() && { label: offList(p.id) ? "Nicht mehr offline speichern" : "Offline speichern", run: () => {
@@ -1268,6 +1265,8 @@ async function joinList(t) {
   form(`„${p.title}“ beitreten?`, html`<p class="muted">${p.by ?? "Jemand"} lädt dich ein. Ihr könnt dann alle Songs hinzufügen. Was du hineinlegst, hören alle in der Playlist.</p>${field("Dein Name in der Playlist", "n", lib.profile?.name ?? store.get("name", ""), html`maxlength="40" required`)}`,
     "Beitreten", async (f) => { const r = await call("playlist_join", { invite: t, name: f.get("n") }); await reload(); location.hash = "#/playlist/" + r.id; render(); });
 }
+// In der Party sagt sie selbst, an welcher Stelle der Song gelandet ist
+const queueItem = (s) => P.party() ? { label: "Zur Warteschlange hinzufügen", run: () => P.addNext({ song: s.id }) } : { label: "Als Nächstes spielen", run: () => { P.addNext({ song: s.id }); toast("Kommt als Nächstes."); } };
 // Menü für Songs, die über einen Link oder Discover kommen
 function theirMenu(s, inList = []) {
   const own = lib.songs.some((x) => x.id === s.id), t = s.link?.token;
@@ -1275,7 +1274,7 @@ function theirMenu(s, inList = []) {
     t && !s.clip && { label: "Zu Playlist hinzufügen", run: () => addTo(s) },
     (own || t) && { label: "Song und Kommentare", run: () => { location.hash = own ? "#/song/" + s.id : "#s=" + t + (s.slug ? "" : "/" + s.id); } },
     s.slug && !location.hash.startsWith("#/profil") && { label: "Profil von " + s.by, run: () => { location.hash = "#/profil/" + s.slug; } },
-    { label: "Als Nächstes spielen", run: () => { P.addNext({ song: s.id }); toast("Kommt als Nächstes."); } },
+    queueItem(s),
     s.slug && !own && { label: isLiked(s.id) ? "Gefällt mir nicht mehr" : "Gefällt mir", run: () => like(s) },
     ...inList,
     s.slug && { label: "Link kopieren", run: () => copy(linkOf(t)) },
@@ -1398,7 +1397,7 @@ function splash() {
 // ---------- Start ----------
 P.setup({ lookup, refresh: reload, notify: drawPlayer, tick, listened, report: curveReport });
 setCurveTab(curveTab);
-Object.assign(actions, party.actions); party.setup({ lib: () => lib, copy, render });
+Object.assign(actions, party.actions); party.setup({ lib: () => lib, lookup, copy, render, needAccount });
 addEventListener("toggle", (e) => { const g = e.target.dataset?.g; if (g) openFeat[e.target.open ? "add" : "delete"](+g); }, true);
 setPebbleLookup((id) => lib.songs.find((s) => s.id === id));
 pebble.setup((fresh) => { if (fresh && P.state.playing) P.toggle(); drawPlayer(); }); // nie zwei Songs gleichzeitig
@@ -1411,7 +1410,7 @@ up.onDone(async (all, ids, target) => {
   if (all && location.hash.startsWith("#/hochladen")) location.hash = p ? "#/playlist/" + p.id : "#/"; else render();
 });
 await offline.init().catch(() => {});
-render();
+render(); party.resume();
 if (!guest) background();
 if (api.loggedIn()) push.renew();
 splash();

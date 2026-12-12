@@ -25,7 +25,7 @@ const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYA
 const el = new Audio(); el.id = "party-audio"; el.preload = "auto"; el.preservesPitch = true;
 document.body.append(el);
 let want = null; // { k, url, dur, loud, playing, pos, at, next } oder null = kein Ton
-let key = "", blob = null, ready = null, loadingNext = "", timer = 0, startT = 0, seekLag = 0.08, lastSeek = 0, jumped = false, mine = false, tries = 0, blocked = () => {};
+let key = "", blob = null, ready = null, loadingNext = "", timer = 0, startT = 0, seekLag = 0.08, lastSeek = 0, jumped = false, begun = 0, mine = false, tries = 0, blocked = () => {}, over = () => {};
 export let tune = store.get("party.tune", 0); // Feinabstimmung in Millisekunden, z. B. für Bluetooth-Lautsprecher
 export function setTune(v) { tune = Math.max(-1000, Math.min(1000, v)); store.set("party.tune", tune); }
 const target = () => want.pos + (serverNow() - want.at + tune) / 1000;
@@ -33,6 +33,9 @@ const target = () => want.pos + (serverNow() - want.at + tune) / 1000;
 /** Muss direkt in einem Tippen passieren: Danach darf dieses Element auch von selbst Songs starten. */
 export function unlock() { el.src = SILENCE; key = ""; el.play().then(() => { if (!key) pauseMine(); }, () => {}); }
 export const onBlocked = (fn) => { blocked = fn; };
+/** Song am Ende: gleich den nächsten holen, im Hintergrund laufen Zeitgeber nur ungenau */
+export const onEnded = (fn) => { over = fn; };
+el.addEventListener("ended", () => { if (key && want) { over(); setTimeout(over, 120); } });
 
 function pauseMine() { if (!el.paused) { mine = true; el.pause(); } }
 el.addEventListener("pause", () => {
@@ -76,6 +79,7 @@ function go() {
   const at = Math.max(0, target());
   if (want.dur && at > want.dur - 0.1) return;
   if (Math.abs(el.currentTime - at) > 0.05) { el.currentTime = at; lastSeek = performance.now(); }
+  begun = performance.now();
   el.play().then(() => { tries = 0; }, (e) => { if (e.name === "NotAllowedError") { stop(); blocked(); } });
 }
 export function tick() {
@@ -97,7 +101,8 @@ export function tick() {
   const d = el.currentTime - t;
   // Springen dauert je nach Gerät unterschiedlich lange. Das lernt die App aus jedem eigenen Sprung.
   if (jumped) { jumped = false; seekLag = Math.max(0, Math.min(1.5, seekLag - d * 0.7)); }
-  if (Math.abs(d) > 0.3) {
+  // Gleich nach dem Start fällt ein kleiner Sprung nicht auf, später wäre er zu hören
+  if (Math.abs(d) > (performance.now() - begun < 3000 ? 0.05 : 0.3)) {
     el.currentTime = Math.max(0, t + seekLag); lastSeek = performance.now(); jumped = true; el.playbackRate = 1;
   } else el.playbackRate = Math.abs(d) < 0.008 ? 1 : 1 - Math.max(-0.05, Math.min(0.05, d * 0.5));
 }

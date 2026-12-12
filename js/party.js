@@ -1,28 +1,28 @@
-// Party: ein Link oder QR-Code, alle hören gleichzeitig und füllen dieselbe Warteschlange. Den Takt macht sync.js, die Regeln der Server (party.js dort).
+// Party: alle hören gleichzeitig dasselbe und teilen sich eine Warteschlange. Es gibt dafür keine eigene Ansicht: Der normale Player zeigt und steuert
+// dann die Party (player.js leitet alles hierher). Den Takt macht sync.js, die Regeln der Server (party.js dort).
 import * as api from "./api.js";
-import * as art from "./art.js";
 import * as qr from "./qr.js";
 import * as P from "./player.js";
 import * as pebble from "./pebble.js";
 import * as S from "./sync.js";
+import { openBig } from "./parts.js";
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
-import { $, html, icon, time, store, toast, form, field, openSheet, menu } from "./util.js";
+import { $, html, icon, store, toast, form, field, openSheet, closeSheet } from "./util.js";
 
-let deps = null; // { lib, copy, render }
-let t = null; // { token, joined, hears, blocked, error, over, d (Stand vom Server), queue, until }
+let deps = null; // { lib, lookup, copy, render, needAccount }
+let t = null; // laufende Party: { token, hears, blocked, d (Stand vom Server), queue, until, ready }
 export const setup = (d) => { deps = d; };
-const main = $("#main"), link = () => location.href.split("#")[0] + "#party=" + t.token;
+const linkOf = (token) => location.href.split("#")[0] + "#party=" + token;
 const key = () => { let k = store.get("party.key"); if (!k) { k = crypto.randomUUID().replaceAll("-", "") + "x"; store.set("party.key", k); } return k; };
 // Der festgelegte Name gilt immer. Ohne ihn: Profilname, zuletzt benutzter Name, sonst der Anmeldename.
 export const name = () => deps.lib().name || deps.lib().profile?.name || store.get("name", "") || api.email().split("@")[0];
-const call = (a, b = {}) => api.call(a, { token: t.token, key: key(), name: name(), ...b }, !api.loggedIn());
-const pic = (s) => s.coverUrl ? api.full(s.coverUrl) : art.url(art.of(s.id));
-const cover = (s) => html`<span class="cover"><img src="${pic(s)}" alt="" loading="lazy"></span>`;
+const call = (a, b = {}) => api.call(a, { token: t?.token, key: key(), name: name(), ...b }, !api.loggedIn());
 const may = () => t.d.mine || t.d.control;
+const denied = () => toast(`Das kann hier nur ${t.d.host}. Songs hinzufügen geht trotzdem.`);
 
 // ---------- Verbindung ----------
 // Der Server meldet Änderungen sofort über eine offene Leitung. Fällt sie aus, fragt die App alle 2 Sekunden nach.
-let ws = null, live = false, beat = 0, pollT = 0, busy = false, again = false, clockT = 0;
+let ws = null, live = false, beat = 0, pollT = 0, busy = false, again = false, clockT = 0, pending = 0;
 function connect() {
   const me = t, topic = "realtime:party-" + t.token;
   let w;
@@ -38,206 +38,189 @@ function connect() {
     if (m.event === "phx_reply" && m.payload?.status === "ok" && !live) { live = true; poll(); }
     if (m.event === "broadcast") poll();
   };
-  w.onclose = () => { if (ws !== w) return; live = false; clearInterval(beat); setTimeout(() => { if (t === me && ws === w && !t.over) connect(); }, 5000); };
+  w.onclose = () => { if (ws !== w) return; live = false; clearInterval(beat); setTimeout(() => { if (t === me && ws === w) connect(); }, 5000); };
 }
 async function poll() {
-  if (!t || t.over) return;
-  if (busy) { again = true; return; }
+  if (!t) return;
+  if (busy || pending) { again = true; return; }
   clearTimeout(pollT); busy = true; again = false;
   const me = t;
   try {
     const good = t.queue && t.until - Date.now() > 600000 && !t.stale; // Adressen laufen nach 2 Stunden ab, vorher neue holen
-    const d = await call("party_state", { rev: good ? t.d.rev : 0, join: t.joined, hears: !!t.hears && !t.blocked });
+    const d = await call("party_state", { rev: good ? t.d.rev : 0, join: true, hears: t.hears && !t.blocked });
     if (t !== me) return;
-    if (!d.same) { t.queue = d.queue; t.until = d.until; t.stale = false; }
-    t.d = d; t.error = "";
-    apply();
+    if (pending) { again = true; return; } // inzwischen hat hier jemand etwas gedrückt: dieser Stand ist schon alt
+    if (!d.same) { t.queue = d.queue.map(entry); t.until = d.until; t.stale = false; }
+    t.d = d; apply();
   } catch (e) {
     if (t !== me) return;
-    if (e.over) { if (deps.lib().party?.token === me.token) delete deps.lib().party; end(); t = { token: me.token, over: true }; draw(true); return; }
-    if (!t.d) { t.error = e.message; draw(); }
+    if (e.over) { if (deps.lib().party?.token === me.token) delete deps.lib().party; finish(); toast("Die Party ist vorbei."); return; }
+    if (!t.d) { finish(); toast(e.message); }
   } finally {
     busy = false;
-    if (t && !t.over) { if (again || t !== me) poll(); else if (!document.hidden || t.hears) pollT = setTimeout(poll, live ? 9000 : 2000); }
+    if (t) { if ((again || t !== me) && !pending) poll(); else if (!pending && (!document.hidden || t.hears)) pollT = setTimeout(poll, live ? 9000 : 2000); }
   }
 }
-// Läuft ein Song ab, geht es nach der Uhr sofort weiter. Auf den Server muss dafür niemand warten.
+// Ein Song, wie ihn der Player kennt. Gehört er auch zur eigenen Bibliothek, nimmt der Player den von dort (mit Kommentaren, Menü und so weiter).
+const entry = (x) => ({ ...x, song: x.id, obj: { id: x.id, title: x.title, artist: x.artist, coverUrl: x.coverUrl, lyrics: x.lyrics, comments: [], team: true, current: "party-" + x.id, versions: [{ id: "party-" + x.id, label: "", duration: x.dur, peaks: x.peaks ?? [], url: x.url }] } });
+export const song = (id) => t?.queue?.find((x) => x.song === id)?.obj;
+
+// Läuft ein Song ab, geht es nach der Uhr sofort weiter. Auf den Server muss dafür niemand warten. (Gleiche Regel wie im Server.)
 function advance() {
   let moved = false;
   while (t.d.playing && t.queue.length) {
     const end = t.d.at + (t.queue[0].dur - t.d.pos) * 1000;
     if (S.serverNow() < end) break;
-    t.queue.shift(); t.d = { ...t.d, at: end, pos: 0, playing: t.queue.length > 0 }; moved = t.stale = true;
+    moved = t.stale = true;
+    if (t.queue.length === 1) { t.d = { ...t.d, playing: false, pos: t.queue[0].dur }; break; }
+    t.queue = t.queue.slice(1); t.d = { ...t.d, at: end, pos: 0 };
   }
   if (moved) { clearTimeout(pollT); pollT = setTimeout(poll, 300 + Math.random() * 1200); } // nicht alle im selben Augenblick
   return moved;
 }
+let shown = "";
 function apply() {
   if (!t?.d) return;
   advance();
   const s = t.queue[0];
-  if (t.joined && t.hears && !t.blocked) { S.set(s ? { ...s, playing: t.d.playing, pos: t.d.pos, at: t.d.at, next: t.queue[1] } : { k: "" }); lock(s); }
-  draw();
+  if (t.hears && !t.blocked && t.ready) S.set(s ? { k: s.k, url: s.url, dur: s.dur, loud: s.loud, playing: t.d.playing, pos: t.d.pos, at: t.d.at, next: t.queue[1] } : { k: "" });
+  const sig = JSON.stringify([t.d.playing, t.blocked, t.hears, t.d.host, t.d.control, t.d.people, t.queue.map((x) => [x.k, x.coverUrl?.split("?")[0], !!x.peaks])]);
+  if (sig !== shown) { shown = sig; P.mirror(t.queue, t.d.playing && !t.blocked); drawRoom(); }
 }
-setInterval(() => { if (!t?.d || t.over) return; if (advance()) apply(); else tick(); }, 250);
-document.addEventListener("visibilitychange", () => { if (t?.d && !document.hidden) { S.clock(3); poll(); if (t.joined) wake(); } });
-// Bildschirm anlassen, solange die Party offen ist (wo es geht)
-let awake = null;
-const wake = async () => { try { if (!awake || awake.released) awake = await navigator.wakeLock?.request("screen"); } catch { /* Akku sparen oder nicht erlaubt */ } };
-// Sperrbildschirm und Kopfhörer: Pause hält nur dieses Gerät an
-const ms = navigator.mediaSession;
-let locked = false, lockKey = "";
-function lock(s) {
-  const k = s && s.k + may();
-  if (!ms || !s || lockKey === k) return;
-  lockKey = k; locked = true;
-  ms.metadata = new MediaMetadata({ title: s.title, artist: s.artist || "iTape", album: t.d.title, artwork: [{ src: pic(s), sizes: "640x640", type: "image/jpeg" }] });
-  for (const [n, f] of [["pause", silent], ["play", hear], ["previoustrack", null], ["seekto", null], ["nexttrack", may() ? () => cmd("next", { k: t.queue[0]?.k }) : null]]) try { ms.setActionHandler(n, f); } catch { /* kennt dieser Browser nicht */ }
+setInterval(() => { if (!t?.d) return; if (advance()) apply(); else P.pulse(); }, 250);
+document.addEventListener("visibilitychange", () => { if (t?.d && !document.hidden) { S.clock(3); poll(); } });
+S.onEnded(() => { if (t?.d && advance()) apply(); });
+S.onBlocked(() => { if (t) { t.blocked = true; apply(); poll(); } }); // Anruf, andere Musik, Kopfhörer weg: Play im Player holt den Ton zurück
+
+// Sofort anzeigen, was gedrückt wurde. Der Server bestätigt oder berichtigt es einen Moment später.
+async function cmd(what, body = {}, guess) {
+  if (guess) { Object.assign(t.d, guess); apply(); }
+  pending++;
+  try { await call(what === "start" ? "party_play" : what === "add" ? "party_add" : "party_do", { what, ...body }).then((r) => { if (what === "add") toast(r.place === 0 ? "Läuft gleich." : r.place === 1 ? "Kommt als Nächstes." : `Auf Platz ${r.place} der Warteschlange.`); }); }
+  catch (e) { toast(e.message); } finally { pending--; if (t) t.stale = true; }
+  await poll();
 }
 
-// ---------- Beitreten und gehen ----------
-const unlock = () => { P.stop(); pebble.send("stop"); S.unlock(); }; // direkt im Tippen, sonst darf die App keinen Ton starten
-function enter() { t.joined = t.hears = true; t.blocked = false; wake(); clearInterval(clockT); clockT = setInterval(() => S.clock(3), 60000); }
-async function join() {
-  const f = $("#partyname"), n = f?.value.trim();
-  if (f && !n) { f.focus(); return toast("Wie heißt du? Dann sehen die anderen, wer da ist."); }
-  if (n) store.set("name", n);
-  unlock(); enter(); const me = t;
-  await S.clock();
-  if (t !== me) return;
-  draw(true); apply(); poll();
-}
-let creating = false;
-/** Ein Tipp: Party erstellen und drin sein. Leer, oder mit einer Playlist, dann läuft sie sofort. */
-export async function create(list, as = name()) {
-  if (creating) return;
-  if (deps.lib().party) { toast("Deine Party ist noch offen."); return back(); }
-  creating = true; unlock();
-  try {
-    const [r] = await Promise.all([api.call("party_create", { pool: list ? "playlist" : "", playlist: list, name: as, play: true }), S.clock(4)]);
-    deps.lib().party = { token: r.token, title: r.title }; fresh = r.token; location.hash = "#party=" + r.token;
-  } catch (e) { S.stop(); toast(e.message); } finally { creating = false; }
-}
-let fresh = "";
-// Zurück in die eigene offene Party, ohne noch einmal zu fragen
-function back() { unlock(); fresh = deps.lib().party.token; location.hash = "#party=" + fresh; S.clock().then(apply); }
-// „Party“ im Menü: Ist der Name gemerkt oder die Party schon offen, geht es ohne Zwischenseite los.
-document.addEventListener("click", (e) => {
-  if (!e.target.closest?.('a[href="#/party"]') || !api.loggedIn() || !(deps.lib().party || deps.lib().name)) return;
-  e.preventDefault();
-  if (deps.lib().party) back(); else create();
-});
-function hear() { if (!t?.joined) return; P.stop(); S.unlock(); t.hears = true; t.blocked = false; lockKey = ""; apply(); poll(); }
-function silent() { if (!t) return; t.hears = false; t.blocked = false; S.stop(); draw(); poll(); }
-S.onBlocked(() => { if (t) { t.blocked = true; draw(); poll(); } });
-function end() {
-  clearTimeout(pollT); clearInterval(clockT); clearInterval(beat); live = again = false;
-  const w = ws; ws = null; w?.close();
-  S.stop(); awake?.release?.().catch(() => {}); awake = null;
-  if (locked) { locked = false; lockKey = ""; P.handlers(); ms.metadata = null; }
-}
-/** Andere Seite geöffnet: Party verlassen. */
-export function leave() {
-  if (!t) return;
-  if (t.joined) call("party_do", { what: "leave" }).catch(() => {});
-  end(); t = null; drawn = "";
-}
-addEventListener("pagehide", () => { if (t?.joined) call("party_do", { what: "leave" }).catch(() => {}); });
-addEventListener("pageshow", (e) => { if (e.persisted && t) poll(); });
-
-/** Adresse #party=… geöffnet */
-export function show(token) {
-  if (t?.token !== token) { leave(); t = { token }; if (fresh === token) enter(); fresh = ""; connect(); poll(); }
-  draw(true);
-}
-async function cmd(what, body = {}) { try { await call("party_do", { what, ...body }); } catch (e) { toast(e.message); } await poll(); }
-
-// ---------- Anzeige ----------
-let drawn = "";
-function draw(force) {
-  if (!t) return;
-  const d = t.d, sig = JSON.stringify([t.joined, t.hears, t.blocked, t.error, t.over, d && [d.title, d.mine, d.control, d.playing, d.people], t.queue?.map((x) => [x.k, x.coverUrl?.split("?")[0]])]);
-  if (!force && sig === drawn) return tick();
-  const f = $("#partyname"), typed = f?.value, typing = f && document.activeElement === f;
-  if (typing && !t.joined && !force) return; // beim Tippen nicht stören
-  drawn = sig;
-  $("#bar").innerHTML = html`<div><a class="icon sq" href="#/" aria-label="Party verlassen" title="Party verlassen">${icon("back")}</a></div><div>${t.joined && d ? html`<button class="btn btn-ghost" data-act="party-invite">${icon("share")}Einladen</button>${d.mine ? html`<button class="icon sq" data-act="party-menu" aria-label="Mehr" title="Mehr">${icon("more")}</button>` : ""}` : ""}</div>`;
-  main.innerHTML = t.over ? html`<div class="blank"><h1>Die Party ist vorbei</h1><p class="muted">Frag nach einem neuen Link.</p><p style="margin-top:12px"><a class="btn btn-ghost" href="#/">Zu iTape</a></p></div>`
-    : t.error ? html`<div class="blank"><h1>Das geht gerade nicht</h1><p class="muted">${t.error}</p></div>`
-    : !d ? html`<p class="muted">Wird geladen</p>` : t.joined ? room() : door();
-  if (d) document.title = d.title;
-  const g = $("#partyname"); if (g && typed !== undefined) { g.value = typed; if (typing) g.focus(); }
-  const box = $(".qrbox", main); if (box) box.innerHTML = qr.svg(link(), "QR-Code für die Party"); // nur selbst erzeugte Zeichen
-  tick();
-}
-const there = (d) => d.people.length === 1 ? "1 Person ist da" : d.people.length ? d.people.length + " Leute sind da" : "Noch niemand da";
-const door = () => {
-  const d = t.d;
-  return html`<div class="login party-door"><div><h1>${d.title}</h1><p class="muted" style="margin-top:8px">${d.mine ? "Deine Party" : "Party von " + d.host}. ${there(d)}.</p></div>
-    ${api.loggedIn() ? "" : html`<label class="field"><span>Dein Name</span><input id="partyname" maxlength="40" value="${name()}" autocomplete="off"></label>`}
-    <button class="btn btn-main" data-act="party-join">Mitmachen</button></div>`;
+// ---------- Was der Player in der Party macht ----------
+const pos = () => !t?.d ? 0 : !t.d.playing ? t.d.pos : Math.max(t.d.pos, Math.min(t.queue[0]?.dur ?? 0, t.d.pos + (S.serverNow() - t.d.at) / 1000));
+const remote = {
+  position: pos,
+  get n() { return t?.d?.people.length ?? 1; },
+  get label() { return !t?.d ? "Party" : t.d.mine ? "Deine Party" : "Party von " + t.d.host; },
+  can: (x) => may() || x.mine,
+  play(list, at) {
+    if (!t.d) return;
+    if (!may()) return denied();
+    const first = deps.lookup(list[0].song);
+    if (list[0].version && first && first.current !== list[0].version) toast("In der Party läuft immer die aktuelle Version.");
+    sound(); cmd("start", { songs: list.slice(0, 100).map((x) => x.song), pos: at });
+  },
+  toggle() {
+    if (!t.d) return;
+    if (t.blocked) { sound(); if (t.d.playing) return; }
+    if (!may()) return t.d.playing ? setSound(!t.hears) : toast(`Gerade ist Pause. ${t.d.host} startet die Musik.`);
+    if (t.d.playing) cmd("pause", {}, { playing: false, pos: pos() }); else cmd("play");
+  },
+  next() { if (!may()) return denied(); const s = t.queue[0]; if (!s) return; if (t.queue.length > 1) { t.queue = t.queue.slice(1); cmd("next", { k: s.k }, { pos: 0, playing: true, at: S.serverNow() + 1200 }); } else cmd("next", { k: s.k }); },
+  prev() { if (!may()) return denied(); if (pos() > 4) return remote.seek(0); cmd("prev", { k: t.queue[0]?.k }); },
+  seek(s) { if (!may()) return denied(); cmd("seek", { pos: s }, t.d.playing ? { pos: s, at: S.serverNow() + 700 } : { pos: s }); },
+  jump(i) { if (!may()) return denied(); sound(); cmd("jump", { k: t.queue[i]?.k }); },
+  add(x) { cmd("add", { song: x.song }); },
+  remove(i) { const x = t.queue[i]; if (!x) return; if (!remote.can(x)) return denied(); t.queue = t.queue.filter((y) => y !== x); cmd("remove", { k: x.k }, {}); },
+  shuffle() { if (!may()) return denied(); cmd("shuffle"); toast("Warteschlange gemischt."); },
+  stop() { leave(); },
 };
 
-function room() {
-  const d = t.d, [s, ...rest] = t.queue, on = t.hears && !t.blocked;
-  const who = (x) => [x.artist, x.bg ? "" : "Wunsch von " + x.by].filter(Boolean).join(" · ");
-  const row = (x, i) => html`<li class="row"><div class="open">${cover(x)}<span style="min-width:0"><b class="cut">${x.title}</b><span class="sub cut">${who(x)}</span></span><span class="end num">${time(x.dur)}</span></div>
-    ${may() && i ? html`<button class="icon" data-act="party-up" data-k="${x.k}" aria-label="${x.title} als Nächstes spielen" title="Als Nächstes spielen">${icon("up1")}</button>` : ""}${may() || x.mine ? html`<button class="icon" data-act="party-remove" data-k="${x.k}" aria-label="${x.title} entfernen" title="Entfernen">${icon("x")}</button>` : ""}</li>`;
-  return html`<div class="party"><section class="party-now">
-      ${s ? html`<div class="party-song">${cover(s)}<div style="min-width:0"><h1>${s.title}</h1><p class="sub">${who(s)}</p></div></div>
-        <div class="prog party-prog"><i></i></div><div class="times num"><span class="p-now"></span><span>${time(s.dur)}</span></div>`
-        : html`<div class="party-empty"><h1>${d.title}</h1><p class="muted">Die Warteschlange ist leer. Such den ersten Song aus, dann geht es los.</p></div>`}
-      <div class="party-ctl">${s && may() ? html`<button class="playbtn" data-act="party-toggle" aria-label="${d.playing ? "Pause für alle" : "Für alle abspielen"}" title="${d.playing ? "Pause für alle" : "Für alle abspielen"}">${icon(d.playing ? "pause" : "play")}</button><button class="icon" data-act="party-next" data-k="${s.k}" aria-label="Überspringen" title="Überspringen">${icon("next")}</button>` : ""}
-        <button class="btn ${t.blocked ? "btn-main" : "btn-ghost"}" data-act="party-sound">${icon(on ? "sound" : "mute")}${t.blocked ? "Weiter mithören" : on ? "Ton an" : "Ton aus"}</button>${on ? html`<button class="link-btn" data-act="party-tune">Klingt es versetzt?</button>` : ""}</div>
-      ${s && !may() && !d.playing ? html`<p class="muted party-wait">Gerade ist Pause. ${d.host} startet die Musik.</p>` : ""}
-      <button class="${s ? "wide" : "btn btn-main party-first"}" data-act="party-add">${icon("plus")}Song hinzufügen</button></section>
-    <section class="party-queue"><h2>Als Nächstes</h2>${rest.length ? html`<ul class="rows">${rest.map(row)}</ul>` : html`<p class="muted">Noch nichts. Jeder hier kann Songs hinzufügen.</p>`}</section>
-    <aside class="party-side"><div class="qrbox"></div><p class="small muted">Scannen und mitmachen</p><h2>${there(d)}</h2>
-      <ul class="party-people">${d.people.map((p) => html`<li title="${p.hears ? "Hört mit" : "Ton aus"}">${icon(p.hears ? "sound" : "mute")}<span class="cut">${p.name}${p.host ? " (Gastgeber)" : ""}</span></li>`)}</ul></aside></div>`;
+// ---------- Starten, beitreten, gehen ----------
+function sound() { if (!t.blocked) return; S.unlock(); t.blocked = false; t.hears = true; apply(); } // muss direkt im Tippen passieren
+function setSound(on) { t.hears = on; t.blocked = false; if (on) S.unlock(); else S.stop(); apply(); poll(); }
+function begin(token, blocked = false) {
+  const me = t = { token, hears: true, blocked };
+  sessionStorage.setItem("party", token); shown = "";
+  P.setParty(remote); connect(); poll();
+  S.clock().then(() => { if (t === me) { t.ready = true; apply(); } });
+  clearInterval(clockT); clockT = setInterval(() => S.clock(3), 60000);
 }
-function tick() {
-  const s = t?.queue?.[0], d = t?.d, now = $(".p-now");
-  if (!s || !d || !now) return;
-  const at = Math.max(0, Math.min(s.dur, d.pos + (d.playing ? Math.max(0, S.serverNow() - d.at) / 1000 : 0)));
-  now.textContent = time(at); $(".party-prog").style.setProperty("--p", (at / s.dur) * 100 + "%");
+function finish() {
+  clearTimeout(pollT); clearInterval(clockT); clearInterval(beat); live = again = false;
+  const w = ws; ws = null; w?.close();
+  S.stop(); t = null; sessionStorage.removeItem("party"); P.setParty(null);
+  if ($("#room")) closeSheet();
+}
+function leave() { if (!t) return; call("party_do", { what: "leave" }).catch(() => {}); finish(); }
+const bye = () => { if (t) call("party_do", { what: "leave" }).catch(() => {}); };
+addEventListener("pagehide", bye);
+addEventListener("pageshow", (e) => { if (e.persisted && t) poll(); });
+/** Nach dem Neuladen der Seite: noch dabei, der Ton kommt mit dem nächsten Tippen auf Play */
+export function resume() { const k = sessionStorage.getItem("party"); if (k && !t) begin(k, true); }
+
+let starting = false;
+async function start() {
+  if (starting) return;
+  // Was gerade läuft, nimmt die Party mit
+  const q = P.state.index >= 0 ? P.state.queue.slice(P.state.index, P.state.index + 100).map((x) => x.song) : [], on = P.state.playing, at = P.position() + (on ? 1 : 0);
+  starting = true; S.unlock();
+  try {
+    const old = deps.lib().party, r = old ?? await api.call("party_create", { songs: q, pos: at, play: on, name: name() });
+    deps.lib().party = { token: r.token, title: r.title };
+    P.stop(); pebble.send("stop"); begin(r.token); room();
+  } catch (e) { S.stop(); toast(e.message); } finally { starting = false; }
+}
+/** Party-Knopf: läuft eine, zeigt er Einladen und Leute. Sonst startet er eine. */
+function open() {
+  if (t) return room();
+  if (!api.loggedIn()) return deps.needAccount("Zum Starten einer Party brauchst du ein Konto");
+  if (deps.lib().name) return start();
+  form("Party starten", html`${field("Dein Name", "n", name(), html`maxlength="40" required autocomplete="off"`)}<p class="small muted">So sehen dich die anderen. iTape merkt sich den Namen, ändern kannst du ihn in den Einstellungen.</p>`, "Starten", (f) => {
+    const n = f.get("n").trim(); if (!n) return;
+    S.unlock(); deps.lib().name = n; api.call("prefs_save", { name: n }).catch((x) => toast(x.message)); setTimeout(start); // Blatt ist dann zu
+  });
+}
+/** Link oder QR-Code geöffnet: kurz fragen (ohne Tippen darf kein Browser Ton abspielen), dann ist man drin. */
+export async function door(token) {
+  if (t?.token === token) return openBig();
+  let d;
+  try { d = await api.call("party_state", { token }, !api.loggedIn()); } catch (e) { return toast(e.over ? "Diese Party ist vorbei." : e.message); }
+  const n = d.people.length;
+  form(d.mine ? "Deine Party" : "Party von " + d.host, html`<p class="muted">${n > 1 ? n + " Leute hören gerade zusammen." : "Hört gemeinsam Musik."} ${d.queue[0] ? `Es läuft „${d.queue[0].title}“.` : ""}</p>
+    ${api.loggedIn() ? "" : field("Dein Name", "n", name(), html`maxlength="40" required autocomplete="off"`)}`, "Mitmachen", (f) => {
+    const who = f.get("n")?.trim(); if (who) store.set("name", who);
+    S.unlock(); if (t) leave(); P.stop(); pebble.send("stop"); begin(token);
+    const me = t, see = setInterval(() => { if (t !== me || t.d) clearInterval(see); if (t === me && t.d?.playing !== undefined && t.queue.length) openBig(); }, 100);
+  }, false, "Nicht jetzt");
+}
+async function close() {
+  const l = t.queue.filter((x) => deps.lookup(x.song) && !deps.lookup(x.song).team).map((x) => ({ song: x.song })), on = t.d.playing && t.hears && !t.blocked, at = pos(), same = l[0]?.song === t.queue[0]?.song;
+  try { await call("party_do", { what: "close" }); } catch (e) { if (!e.over) return toast(e.message); }
+  delete deps.lib().party; finish(); toast("Party beendet.");
+  if (on && l.length) P.play(l, 0, same ? at : 0, true); // für dich läuft die Musik weiter
 }
 
-// ---------- Song hinzufügen ----------
-async function picker() {
-  const el = openSheet(html`<div class="stack party-pick"><h2>Song hinzufügen</h2><input type="search" id="partyq" placeholder="Suchen" aria-label="Songs suchen" autocomplete="off"><div class="party-list"><p class="muted">Wird geladen</p></div></div>`);
-  const box = $(".party-list", el), me = t, own = api.loggedIn() ? deps.lib().songs : [], mineIds = new Set(own.map((s) => s.id));
-  let pool = [], pub = [], q = "", no = 0, wait = 0;
-  const show = () => {
-    if (t !== me || !el.contains(box)) return;
-    const hit = (s) => !q || (s.title + " " + (s.artist ?? "")).toLowerCase().includes(q), has = new Set(t.queue.slice(1).filter((x) => !x.bg).map((x) => x.id));
-    const part = (h, l) => !l.length ? "" : html`<h3>${h}</h3><ul class="rows">${l.slice(0, 80).map((s) => html`<li class="row"><button class="open" data-add="${s.id}" ${has.has(s.id) ? "disabled" : ""}>${cover(s)}<span style="min-width:0"><b class="cut">${s.title}</b><span class="sub cut">${s.artist || s.by || ""}</span></span><span class="end">${icon(has.has(s.id) ? "check" : "plus")}</span></button></li>`)}</ul>`;
-    const a = pool.filter((s) => hit(s) && !mineIds.has(s.id)), b = own.filter(hit), c = pub.filter((s) => !mineIds.has(s.id) && !pool.some((x) => x.id === s.id));
-    box.innerHTML = a.length + b.length + c.length ? html`${part("Von " + t.d.host, a)}${part("Deine Songs", b)}${part("Aus Discover", c)}` : html`<p class="muted">${q ? "Nichts gefunden." : "Hier gibt es noch keine Songs zur Auswahl."}</p>`;
-  };
-  const search = async () => { const n = ++no, r = await api.call("discover", { q }, true).catch(() => ({ songs: [] })); if (n === no) { pub = r.songs; show(); } };
-  $("#partyq", el).oninput = (e) => { q = e.target.value.trim().toLowerCase(); show(); clearTimeout(wait); wait = setTimeout(search, 350); };
-  box.onclick = async (e) => {
-    const b = e.target.closest("[data-add]");
-    if (!b || b.disabled) return;
-    b.disabled = true;
-    try {
-      const r = await call("party_add", { song: b.dataset.add });
-      toast(r.place === 0 ? "Läuft gleich." : r.place === 1 ? "Kommt als Nächstes." : `Auf Platz ${r.place} der Warteschlange.`);
-      await poll();
-    } catch (x) { toast(x.message); }
-    show();
-  };
-  pool = (await call("party_songs").catch(() => ({ songs: [] }))).songs; show(); search();
-}
-function invite() {
-  const el = openSheet(html`<div class="stack"><h2>Zur Party einladen</h2><div class="qrbox"></div><p class="small muted">Mit der Handy-Kamera scannen. Dafür braucht niemand ein Konto oder eine App.</p>
-    <div class="row-btns">${navigator.share ? html`<button class="btn btn-main" data-do="send">${icon("share")}Senden</button>` : ""}<button class="btn ${navigator.share ? "btn-ghost" : "btn-main"}" data-do="copy">Link kopieren</button></div></div>`);
-  $(".qrbox", el).innerHTML = qr.svg(link(), "QR-Code für die Party");
-  $(".row-btns", el).onclick = (e) => {
+// ---------- Blatt mit Einladen und Leuten ----------
+function room() {
+  const link = linkOf(t.token), el = openSheet(html`<div class="stack" id="room"><h2></h2><div class="qrbox"></div>
+    <div class="row-btns">${navigator.share ? html`<button class="btn btn-main" data-do="send">${icon("share")}Einladen</button>` : ""}<button class="btn ${navigator.share ? "btn-ghost" : "btn-main"}" data-do="copy">${icon("link")}Link kopieren</button></div>
+    <ul class="party-people"></ul><div class="room-set"></div><div class="row-btns room-end"></div></div>`);
+  $(".qrbox", el).innerHTML = qr.svg(link, "QR-Code für die Party"); // nur selbst erzeugte Zeichen
+  $("#room").onclick = (e) => {
     const d = e.target.closest("[data-do]")?.dataset.do;
-    if (d === "copy") deps.copy(link());
-    if (d === "send") navigator.share({ title: t.d.title, text: `Komm zur Party „${t.d.title}“ auf iTape`, url: link() }).catch(() => {});
+    if (d === "copy") deps.copy(link);
+    if (d === "send") navigator.share({ title: "Party auf iTape", text: "Hör mit mir zusammen Musik auf iTape", url: link }).catch(() => {});
+    if (d === "tune") tuning();
+    if (d === "leave") { closeSheet(); leave(); toast("Du hast die Party verlassen."); }
+    if (d === "end") { closeSheet(); close(); }
   };
+  $("#room").onchange = (e) => { if (e.target.id === "p-sound") setSound(e.target.checked); if (e.target.id === "p-control") cmd("control", { on: e.target.checked }); };
+  drawRoom();
+}
+function drawRoom() {
+  const el = $("#room"); if (!el || !t?.d) return;
+  const d = t.d, n = d.people.length;
+  $("h2", el).textContent = remote.label + (n > 1 ? `, ${n} Leute` : "");
+  $(".party-people", el).innerHTML = html`${d.people.map((p) => html`<li>${icon(p.hears ? "sound" : "mute")}<span class="cut">${p.name}${p.host ? " (Gastgeber)" : ""}</span></li>`)}`;
+  $(".room-set", el).innerHTML = html`<label class="check"><input type="checkbox" id="p-sound" ${t.hears && !t.blocked ? "checked" : ""}>Ton auf diesem Gerät</label>
+    ${d.mine ? html`<label class="check"><input type="checkbox" id="p-control" ${d.control ? "checked" : ""}>Alle dürfen abspielen und überspringen</label>` : ""}<button class="link-btn" data-do="tune">Klingt es versetzt?</button>`;
+  $(".room-end", el).innerHTML = d.mine ? html`<button class="btn btn-danger" data-do="end">Party beenden</button>` : html`<button class="btn btn-danger" data-do="leave">Party verlassen</button>`;
 }
 function tuning() {
   const el = openSheet(html`<div class="stack"><h2>Klingt es versetzt?</h2><p class="muted">Bluetooth-Lautsprecher geben den Ton oft etwas später aus. Kommt dieses Gerät zu spät, tippe auf „Früher“, bis es zu den anderen passt.</p>
@@ -246,41 +229,10 @@ function tuning() {
   $(".party-tune", el).onclick = (e) => { const b = e.target.closest("[data-n]"); if (b) { S.setTune(S.tune + +b.dataset.n); say(); } };
   say();
 }
-
-// ---------- Party öffnen ----------
-/** Seite „Party“ im Menü: öffnen oder zur laufenden zurück */
-export function page() {
-  const lib = deps.lib();
-  if (!api.loggedIn()) return html`<div class="blank"><h1>Party</h1><p class="muted">Lade Leute mit Link oder QR-Code ein. Alle hören gleichzeitig dasselbe und füllen die Warteschlange. Zum Öffnen brauchst du ein Konto, deine Gäste nicht.</p><p style="margin-top:12px"><a class="btn btn-main" href="#/anmelden/neu">Konto erstellen</a></p></div>`;
-  if (lib.party) return html`<div class="page"><div class="head"><div><h1>${lib.party.title}</h1><p class="sub">Deine Party ist offen</p></div></div><div class="row-btns"><a class="btn btn-main" href="#party=${lib.party.token}">Zur Party</a><button class="btn btn-danger" data-act="party-close" data-token="${lib.party.token}">Party beenden</button></div></div>`;
-  return html`<form class="login party-new" id="partynew"><h1>Party</h1>${field("Dein Name", "n", name(), html`maxlength="40" required autocomplete="off"`)}
-    <label class="check"><input type="checkbox" name="keep" checked>Namen merken und nächstes Mal direkt starten</label>
-    <button class="btn btn-main">Party erstellen</button></form>`;
-}
-document.addEventListener("submit", (e) => {
-  if (e.target.id !== "partynew") return;
-  e.preventDefault();
-  const n = e.target.n.value.trim(), keep = e.target.keep.checked;
-  if (!n) return;
-  store.set("name", n); create(undefined, n);
-  if (keep) api.call("prefs_save", { name: n }).then((r) => { deps.lib().name = r.name; }, (x) => toast(x.message));
-});
 /** Name, der in jeder Party gilt. Liegt im Konto, also auf allen Geräten gleich. */
 function rename() {
   form("Dein Name", html`${field("So sehen dich die anderen in jeder Party", "n", name(), html`maxlength="40" required autocomplete="off"`)}`, "Speichern", async (f) => {
     const r = await api.call("prefs_save", { name: f.get("n").trim() }); deps.lib().name = r.name; toast("Name gespeichert."); deps.render();
   });
 }
-const close = (token) => form("Party beenden?", html`<p class="muted">Die Musik stoppt bei allen und der Link gilt nicht mehr.</p>`, "Beenden", async () => {
-  await api.call("party_do", { token, what: "close" }); delete deps.lib().party;
-  if (t) { end(); t = null; drawn = ""; }
-  if (location.hash === "#/party") deps.render(); else location.hash = "#/";
-}, true);
-
-export const actions = {
-  "party-join": join, "party-name": rename, "party-invite": invite, "party-add": picker, "party-tune": tuning,
-  "party-sound": () => t.hears && !t.blocked ? silent() : hear(),
-  "party-toggle": () => cmd(t.d.playing ? "pause" : "play"), "party-next": (d) => cmd("next", { k: d.k }),
-  "party-up": (d) => cmd("up", { k: d.k }), "party-remove": (d) => cmd("remove", { k: d.k }), "party-close": (d) => close(d.token),
-  "party-menu": () => menu(t.d.title, [{ label: t.d.control ? "Gäste dürfen nicht mehr steuern" : "Gäste dürfen steuern", run: () => cmd("control", { on: !t.d.control }) }, { label: "Party beenden", bad: true, run: () => close(t.token) }]),
-};
+export const actions = { party: open, "party-name": rename };
