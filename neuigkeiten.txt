@@ -1,2 +1,2 @@
-- „Neuigkeiten“ zeigt nur noch, was in der neuesten Version dazugekommen ist
-- Alle Funktionen zum Nachlesen: in den Einstellungen unter „Alle Funktionen“
+- Neu: Party. Mit Link oder QR-Code einladen, alle hören gleichzeitig dasselbe und füllen die Warteschlange. Gäste brauchen kein Konto
+- Behoben: Der QR-Code beim Teilen ließ sich nicht scannen

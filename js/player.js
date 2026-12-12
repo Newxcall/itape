@@ -244,9 +244,12 @@ function posState() {
   const d = audio.duration;
   if (ms?.setPositionState && Number.isFinite(d) && d > 0) try { ms.setPositionState({ duration: d, position: Math.min(audio.currentTime, d), playbackRate: settings.rate }); } catch { /* egal */ }
 }
-if (ms) for (const [name, fn] of Object.entries({ play: () => audio.paused && toggle(), pause: () => pause(), previoustrack: prev, nexttrack: next, seekto: (e) => seek(e.seekTime) })) {
-  try { ms.setActionHandler(name, fn); } catch { /* kennt dieser Browser nicht */ }
+export function handlers() {
+  if (ms) for (const [name, fn] of Object.entries({ play: () => audio.paused && toggle(), pause: () => pause(), previoustrack: prev, nexttrack: next, seekto: (e) => seek(e.seekTime) })) {
+    try { ms.setActionHandler(name, fn); } catch { /* kennt dieser Browser nicht */ }
+  }
 }
+handlers();
 
 on("loadedmetadata", () => { if (wantSeek) { audio.currentTime = wantSeek; wantSeek = 0; } posState(); tick(); });
 on("timeupdate", () => {

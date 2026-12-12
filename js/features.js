@@ -42,6 +42,13 @@ export const FEATURES = [
     ["Ausschnitt teilen", "Nur einen Teil des Songs verschicken. Im selben Fenster."],
     ["Abstimmen lassen", "Andere entscheiden, welche von zwei Versionen besser ist. Im selben Fenster, sobald ein Song mehrere Versionen hat."],
   ]],
+  ["Party", [
+    ["Party öffnen", "Im Menü oben links unter „Party“ oder im Menü einer Playlist. Du bestimmst, welche Songs zur Auswahl stehen."],
+    ["Einladen", "Mit Link oder QR-Code. Deine Gäste brauchen kein Konto und keine App."],
+    ["Gleichzeitig hören", "Alle Geräte spielen dieselbe Stelle. Klingt eines versetzt, etwa über Bluetooth, hilft „Klingt es versetzt?“."],
+    ["Warteschlange", "Jeder kann Songs hinzufügen: aus deiner Auswahl, aus Discover oder eigene aus dem Konto. Wünsche kommen vor deiner Auswahl dran."],
+    ["Nur Songs aussuchen", "Für Gäste, wenn die Musik schon über einen Lautsprecher läuft. Ihr Handy bleibt dann stumm."],
+  ]],
   ["Rückmeldungen", [
     ["Kommentare", "Hängen an einer Stelle im Song und erscheinen dort beim Abspielen."],
     ["Aufgaben", "Alle offenen Kommentare auf einen Blick, zum Abhaken. Im Menü oben links."],

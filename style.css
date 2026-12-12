@@ -272,7 +272,7 @@ h2 + .swatches { margin-top: 16px; }
 .tasks h3 { font-size: 15px; margin: 22px 0 6px; } .tasks h3 a { color: inherit; text-decoration: none; }
 .votes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 18px; } .votes > div { background: var(--surface); border-radius: 16px; padding: 14px; display: grid; gap: 10px; } .votes b.key { font-size: 28px; }
 .votes .wave { height: 48px; margin: 0; } .votes [aria-pressed=true] { background: var(--fg); color: var(--bg); }
-.qr { display: block; width: min(280px, 100%); margin: 8px auto; border-radius: 12px; }
+.qr { display: block; width: min(280px, 100%); height: auto; aspect-ratio: 1; stroke: none; margin: 8px auto; border-radius: 12px; }
 .pill { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface); color: var(--muted); margin-right: 6px; vertical-align: middle; }
 @media (max-width: 560px) { .votes { grid-template-columns: 1fr; } }
 .lyrics.synced { white-space: normal; } .lyrics.synced p { margin: 0; } .lyrics.synced button { display: block; width: 100%; text-align: left; padding: 6px 0; font-size: 17px; line-height: 1.45; color: var(--muted); transition: color .2s; }
@@ -336,3 +336,14 @@ h2 + .swatches { margin-top: 16px; }
 .merge-list { max-height: 46vh; overflow: auto; margin-top: 6px; }
 .merge-list .check { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; }
 .merge-list .sub { font-size: 12px; color: var(--dim); }
+
+/* Party */
+.party-door, .party-form { display: grid; gap: 18px; } .party-join { display: grid; gap: 10px; } .party-form { max-width: 460px; }
+.party { display: grid; gap: 34px; max-width: 980px; margin: 0 auto; } .party > * { min-width: 0; }
+.party-song { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 18px; align-items: center; } .party-song .cover { border-radius: 14px; } .party-song .sub { margin-top: 6px; color: var(--muted); } .party-empty { display: grid; gap: 8px; }
+.party-prog { margin: 20px 0 6px; } .party-side .qr { margin: 0; width: 100%; } .party .link-btn { color: var(--muted); font-size: 14px; min-height: 44px; } .party-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 0 18px; } .party-wait { margin: -4px 0 18px; }
+.party-queue h2 { margin-bottom: 10px; } .party-side { display: grid; gap: 10px; justify-items: start; align-content: start; } .party-side .qrbox { width: 200px; } .party-side h2 { margin-top: 14px; }
+.party-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; width: 100%; } .party-people li { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; min-width: 0; } .party-people svg { width: 17px; height: 17px; }
+.party-list { height: 52vh; overflow-y: auto; margin: 0 -6px; padding: 0 6px; } .party-list h3 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 14px 0 6px; } .party-list h3:first-child { margin-top: 0; } .party-list .open { width: 100%; } .party-list .open[disabled] { opacity: .5; } .party-list .end svg { width: 20px; height: 20px; }
+.party-tune { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .party-tune b { text-align: center; flex: 1; }
+@media (min-width: 900px) { .party { grid-template-columns: minmax(0, 1fr) 240px; gap: 40px 56px; } .party-side { grid-column: 2; grid-row: 1 / span 2; } .party-side .qrbox { width: 240px; } .party-song { grid-template-columns: 150px minmax(0, 1fr); } }

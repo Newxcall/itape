@@ -12,6 +12,7 @@ import { Zip, clean } from "./zip.js";
 import * as qr from "./qr.js";
 import * as bounce from "./bounce.js";
 import * as pebble from "./pebble.js";
+import * as party from "./party.js";
 import { FEATURES } from "./features.js";
 import { versionGroups, suffixOf } from "./names.js";
 import { $, $$, html, icon, time, mb, store, toast, menu, form, field, openSheet, closeSheet } from "./util.js";
@@ -348,6 +349,7 @@ const pages = {
       : html`<p class="muted">Hier stehen die Songs, die du zuletzt gehört hast.</p>`}</div>`;
   },
 
+  party: (arg) => party.page(arg),
   funktionen: () => html`<div class="page"><div class="head"><div><h1>Alle Funktionen</h1><p class="sub">Was iTape kann und wo du es findest</p></div></div>
     <div class="features">${FEATURES.map(([g, l], i) => html`<details data-g="${i}" ${openFeat.has(i) ? "open" : ""}><summary>${g}</summary><dl>${l.map(([n, t]) => html`<dt>${n}</dt><dd>${t}</dd>`)}</dl></details>`)}</div></div>`,
 
@@ -848,9 +850,15 @@ function render() {
   const join = location.hash.match(/^#j=([\w-]+)$/);
   if (join) { sessionStorage.setItem("tapes.join", join[1]); if (!api.loggedIn()) toast("Melde dich an, dann kannst du der Playlist beitreten."); location.replace(api.loggedIn() ? "#/" : "#/anmelden"); return; }
   const hash = location.hash.slice(1), share = hash.match(/^s=([\w-]+)(?:\/(.+))?$/);
+  const room = hash.match(/^party=([\w-]+)$/);
+  if (!room) party.leave();
   if (guest && guest.token !== share?.[1]) { if (P.now()?.song.link?.token === guest.token) away = guest; guest = null; if (!share) background(); }
   if (share && !guest) { guest = { token: share[1], from: lastRoute === null || lastRoute.startsWith("s=") ? null : "#" + (lastRoute || "/") }; openGuest(pass(share[1])); }
   document.body.classList.toggle("guest", !!guest);
+  if (room) {
+    if (hash !== lastRoute) { drawer.close(); closeBig(); closeSheet(); scrollTo(0, 0); }
+    lastRoute = hash; party.show(room[1]); return drawPlayer();
+  }
   const [, page = "", arg] = hash.split("/"), name = pages[page] ? page : "library", route = hash, out = !guest && name === "anmelden";
   if (out && api.loggedIn()) { location.hash = "#/"; return; }
   const a = document.activeElement;
@@ -862,7 +870,7 @@ function render() {
   else main.innerHTML = guest ? guestView(share[2]) : pages[name](arg);
   if (!guest && !out && name === "hochladen") up.mount();
   mountPromo();
-  document.title = guest?.data?.title || (out ? "Anmelden" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", discover: "Discover", profil: "Profil", statistik: "Statistik", likes: "Lieblingssongs", aufgaben: "Aufgaben", papierkorb: "Papierkorb", verlauf: "Zuletzt gehört", songs: "Alle Songs", hochladen: "Hochladen", einstellungen: "Einstellungen", zuhoerer: "Zuhörer", hoerkurven: "Hörkurven", funktionen: "Alle Funktionen" }[name] ?? "iTape"));
+  document.title = guest?.data?.title || (out ? "Anmelden" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", discover: "Discover", profil: "Profil", statistik: "Statistik", likes: "Lieblingssongs", aufgaben: "Aufgaben", papierkorb: "Papierkorb", verlauf: "Zuletzt gehört", songs: "Alle Songs", hochladen: "Hochladen", einstellungen: "Einstellungen", zuhoerer: "Zuhörer", hoerkurven: "Hörkurven", funktionen: "Alle Funktionen", party: "Party" }[name] ?? "iTape"));
   if (route !== lastRoute) { drawer.close(); if (lastRoute !== null) main.focus({ preventScroll: true }); scrollTo(0, 0); closeBig(); closeSheet(); }
   const fresh = route !== lastRoute, slug = arg || lib.profile?.slug;
   lastRoute = route;
@@ -1066,7 +1074,7 @@ const actions = {
   theme(d) { NCTheme.set(d.t); render(); },
   nav() {
     const p = lib.plan ?? {}, tasks = lib.songs.reduce((a, s) => a + s.comments.filter((c) => !c.done).length, 0);
-    const go = [["lib", "Bibliothek", "#/"], ["globe", "Discover", "#/discover"], ["list", "Alle Songs", "#/songs"], ["heart", "Lieblingssongs", "#/likes"], ["tasks", tasks ? `Aufgaben (${tasks})` : "Aufgaben", "#/aufgaben"], ["clock", "Zuletzt gehört", "#/verlauf"], api.loggedIn() && ["wave", "Hörkurven", "#/hoerkurven"], api.loggedIn() && ["people", "Zuhörer", "#/zuhoerer"], ["up", "Hochladen", "#/hochladen"], api.loggedIn() && ["trash", "Papierkorb", "#/papierkorb"], ["set", "Einstellungen", "#/einstellungen"]].filter(Boolean);
+    const go = [["lib", "Bibliothek", "#/"], ["globe", "Discover", "#/discover"], ["list", "Alle Songs", "#/songs"], ["heart", "Lieblingssongs", "#/likes"], ["tasks", tasks ? `Aufgaben (${tasks})` : "Aufgaben", "#/aufgaben"], ["clock", "Zuletzt gehört", "#/verlauf"], api.loggedIn() && ["wave", "Hörkurven", "#/hoerkurven"], api.loggedIn() && ["people", "Zuhörer", "#/zuhoerer"], ["party", "Party", "#/party"], ["up", "Hochladen", "#/hochladen"], api.loggedIn() && ["trash", "Papierkorb", "#/papierkorb"], ["set", "Einstellungen", "#/einstellungen"]].filter(Boolean);
     drawer.innerHTML = html`<div class="sec-head"><span class="brand">iTape</span><button class="icon" data-act="nav-close" aria-label="Menü schließen">${icon("x")}</button></div>
       <nav>${go.map(([ic, t, h]) => html`<a href="${h}" ${(location.hash || "#/") === h ? html`aria-current="page"` : ""}>${icon(ic)}${t}</a>`)}</nav>
       <div class="lists"><h2>Playlists</h2>${lib.playlists.map((x) => html`<a href="#/playlist/${x.id}">${cover(x.songs.map(lookup).find(Boolean))}<span class="cut">${x.title}</span></a>`)}<button data-act="pl-new"><span class="cover">${icon("plus")}</span>Neue Playlist</button></div>
@@ -1208,6 +1216,7 @@ const actions = {
       { label: "Umbenennen", run: () => form("Playlist umbenennen", field("Name", "t", p.title), "Speichern", (f) => act("playlist_save", { ...p, title: f.get("t") })) },
       { label: "Playlist verlassen", bad: true, run: () => form(`„${p.title}“ verlassen?`, html`<p class="muted">Deine Songs darin hören die anderen dann nicht mehr.</p>`, "Verlassen", async () => { await act("playlist_delete", { id: p.id }); location.hash = "#/"; }, true) }]);
     menu(p.title, [
+      p.songs.length > 0 && { label: "Party öffnen", run: () => { location.hash = "#/party/" + p.id; } },
       api.loggedIn() && { label: "Freunde einladen", run: () => invite(p) },
       { label: KIND[p.kind] ? "Art und Release-Datum" : "Als Album, EP oder Projekt", run: () => form(p.title, projFields(p), "Speichern", (f) => act("playlist_save", { id: p.id, title: p.title, songs: p.songs, kind: f.get("kind"), release: relOf(f) })) },
       api.loggedIn() && { label: offList(p.id) ? "Nicht mehr offline speichern" : "Offline speichern", run: () => {
@@ -1389,6 +1398,7 @@ function splash() {
 // ---------- Start ----------
 P.setup({ lookup, refresh: reload, notify: drawPlayer, tick, listened, report: curveReport });
 setCurveTab(curveTab);
+Object.assign(actions, party.actions); party.setup({ lib: () => lib, copy, render });
 addEventListener("toggle", (e) => { const g = e.target.dataset?.g; if (g) openFeat[e.target.open ? "add" : "delete"](+g); }, true);
 setPebbleLookup((id) => lib.songs.find((s) => s.id === id));
 pebble.setup((fresh) => { if (fresh && P.state.playing) P.toggle(); drawPlayer(); }); // nie zwei Songs gleichzeitig
@@ -1406,5 +1416,5 @@ if (!guest) background();
 if (api.loggedIn()) push.renew();
 splash();
 // Ein geteilter Link landet im schon offenen App-Fenster
-window.launchQueue?.setConsumer((p) => { const h = p.targetURL && new URL(p.targetURL).hash; if (/^#(s=|\/profil\/)/.test(h)) location.hash = h; });
+window.launchQueue?.setConsumer((p) => { const h = p.targetURL && new URL(p.targetURL).hash; if (/^#(s=|party=|\/profil\/)/.test(h)) location.hash = h; });
 update.init(() => { oldBar(); if (update.ready() || location.hash === "#/einstellungen") render(); }).catch(() => {});
