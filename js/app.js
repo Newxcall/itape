@@ -12,6 +12,7 @@ import { Zip, clean } from "./zip.js";
 import * as qr from "./qr.js";
 import * as bounce from "./bounce.js";
 import * as pebble from "./pebble.js";
+import { FEATURES } from "./features.js";
 import { versionGroups, suffixOf } from "./names.js";
 import { $, $$, html, icon, time, mb, store, toast, menu, form, field, openSheet, closeSheet } from "./util.js";
 
@@ -347,6 +348,9 @@ const pages = {
       : html`<p class="muted">Hier stehen die Songs, die du zuletzt gehört hast.</p>`}</div>`;
   },
 
+  funktionen: () => html`<div class="page"><div class="head"><div><h1>Alle Funktionen</h1><p class="sub">Was iTape kann und wo du es findest</p></div></div>
+    <div class="features">${FEATURES.map(([g, l], i) => html`<details data-g="${i}" ${openFeat.has(i) ? "open" : ""}><summary>${g}</summary><dl>${l.map(([n, t]) => html`<dt>${n}</dt><dd>${t}</dd>`)}</dl></details>`)}</div></div>`,
+
   hoerkurven() {
     if (!api.loggedIn()) return html`<div class="blank"><h1>Hörkurven</h1><p class="muted">Dafür brauchst du ein Konto: Dann siehst du, an welcher Stelle deine Hörer abspringen.</p><p style="margin-top:14px"><a class="btn btn-main" href="#/anmelden/neu">Konto erstellen</a></p></div>`;
     const l = curveAll().filter((x) => song(x.song)).sort((a, b) => b.n - a.n), ok = l.filter((x) => x.n >= MIN), few = l.filter((x) => x.n < MIN);
@@ -427,12 +431,14 @@ const pages = {
       ${sec("Konto", on ? html`<p class="muted" style="margin:8px 0 14px">${api.email()}</p><div class="row-btns"><button class="btn btn-ghost" data-act="logout">Abmelden</button>${p.boss ? "" : html`<button class="btn btn-danger" data-act="account-del">Konto löschen</button>`}</div>`
         : html`<p class="muted" style="margin:8px 0 14px">Ohne Konto liegen deine Songs nur auf diesem Gerät. Mit Konto hast du sie überall und kannst sie teilen.</p><div class="row-btns"><a class="btn btn-main" href="#/anmelden/neu">Konto erstellen</a><a class="btn btn-ghost" href="#/anmelden">Anmelden</a></div>`)}
       ${update.state.now ? sec("Version", html`<p class="muted" style="margin:8px 0 14px">iTape ${update.state.now}${update.outdated() ? ` ist veraltet, ${update.outdated()} ist verfügbar.` : " ist aktuell."}</p>${update.outdated() ? html`<button class="btn btn-main" data-act="${update.ready() ? "update" : "update-now"}">Updaten</button>` : ""}`) : ""}
+      ${sec("Alle Funktionen", html`<p class="muted" style="margin:8px 0 14px">Was iTape kann und wo du es findest.</p><a class="btn btn-ghost" href="#/funktionen">Nachlesen</a>`)}
       ${sec("Design", html`<div class="row-btns" style="margin-top:12px">${[["dark", "Dunkel"], ["light", "Hell"]].map(([k, t]) => html`<button class="btn btn-ghost" data-act="theme" data-t="${k}" aria-pressed="${NCTheme.get() === k}">${t}</button>`)}</div>`)}
       <nav class="legal-links" aria-label="Rechtliches">${LEGAL.map(([f, t]) => html`<a href="${f}.html">${t}</a>`)}</nav></div>`;
   },
 };
 // ---------- 2.2: Projekte, Versionen, Abschnitte, Abstimmung, Sicherung ----------
 const KIND = { album: "Album", ep: "EP", projekt: "Projekt" };
+const openFeat = new Set([0]); // aufgeklappte Bereiche in „Alle Funktionen“
 const projects = () => lib.playlists.filter((p) => KIND[p.kind]).sort((a, b) => (a.release ?? Infinity) - (b.release ?? Infinity));
 // Kachel „Lieblingssongs“: die Cover der ersten Lieblingssongs, ein kleines Herz darauf. Leer: pinke Fläche mit Herz.
 function likesTile() {
@@ -856,7 +862,7 @@ function render() {
   else main.innerHTML = guest ? guestView(share[2]) : pages[name](arg);
   if (!guest && !out && name === "hochladen") up.mount();
   mountPromo();
-  document.title = guest?.data?.title || (out ? "Anmelden" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", discover: "Discover", profil: "Profil", statistik: "Statistik", likes: "Lieblingssongs", aufgaben: "Aufgaben", papierkorb: "Papierkorb", verlauf: "Zuletzt gehört", songs: "Alle Songs", hochladen: "Hochladen", einstellungen: "Einstellungen", zuhoerer: "Zuhörer", hoerkurven: "Hörkurven" }[name] ?? "iTape"));
+  document.title = guest?.data?.title || (out ? "Anmelden" : ({ playlist: lib.playlists.find((p) => p.id === arg)?.title, song: song(arg)?.title }[name] ?? { library: "Bibliothek", discover: "Discover", profil: "Profil", statistik: "Statistik", likes: "Lieblingssongs", aufgaben: "Aufgaben", papierkorb: "Papierkorb", verlauf: "Zuletzt gehört", songs: "Alle Songs", hochladen: "Hochladen", einstellungen: "Einstellungen", zuhoerer: "Zuhörer", hoerkurven: "Hörkurven", funktionen: "Alle Funktionen" }[name] ?? "iTape"));
   if (route !== lastRoute) { drawer.close(); if (lastRoute !== null) main.focus({ preventScroll: true }); scrollTo(0, 0); closeBig(); closeSheet(); }
   const fresh = route !== lastRoute, slug = arg || lib.profile?.slug;
   lastRoute = route;
@@ -1115,7 +1121,7 @@ const actions = {
       r.token && { label: "Song aus Discover entfernen", bad: true, run: () => form("Song entfernen?", html`<p class="muted">Er lässt sich danach nicht mehr veröffentlichen.</p>`, "Entfernen", () => act("report_do", { id: r.id, what: "song" }), true) },
       { label: r.blocked ? "Profil wieder freigeben" : "Profil sperren", bad: !r.blocked, run: () => todo("profile", r.blocked ? "Profil ist wieder frei." : "Profil ist gesperrt.") }]);
   },
-  news: () => openSheet(html`<h2>Neuigkeiten</h2><ul class="news">${news.map((n) => html`<li>${n}</li>`)}</ul>`),
+  news: () => openSheet(html`<h2>Neu in dieser Version</h2><ul class="news">${news.map((n) => html`<li>${n}</li>`)}</ul><p style="margin-top:18px"><a class="btn btn-ghost" href="#/funktionen">Alle Funktionen</a></p>`),
   slide: (d) => { held = true; slideTo(+d.i); },
   "nav-close": () => drawer.close(),
   async push(d, el) {
@@ -1383,6 +1389,7 @@ function splash() {
 // ---------- Start ----------
 P.setup({ lookup, refresh: reload, notify: drawPlayer, tick, listened, report: curveReport });
 setCurveTab(curveTab);
+addEventListener("toggle", (e) => { const g = e.target.dataset?.g; if (g) openFeat[e.target.open ? "add" : "delete"](+g); }, true);
 setPebbleLookup((id) => lib.songs.find((s) => s.id === id));
 pebble.setup((fresh) => { if (fresh && P.state.playing) P.toggle(); drawPlayer(); }); // nie zwei Songs gleichzeitig
 bounce.setup({ lib: () => lib, reload: async () => { await reload(); render(); }, changed: () => { if (location.hash === "#/einstellungen") render(); } });

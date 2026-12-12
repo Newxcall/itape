@@ -1,21 +1,2 @@
-- Am PC: Spielt Pebble einen iTape-Song zwischen Spotify-Songs, siehst du ihn jetzt auch in iTape und kannst ihn dort anhalten oder überspringen
-- Ist deine iTape-Version veraltet, steht das jetzt oben auf jeder Seite, mit einem Knopf zum Updaten
-- Am PC: Updates kommen jetzt immer vollständig an, und der Launcher sieht, welche Version wirklich läuft
-- Zu Playlist hinzufügen: jetzt als Knopf auf der Songseite, in Discover, in geteilten Playlists und im großen Player
-- Am PC: Pebble zeigt den Songtext des laufenden iTape-Songs mit an (Songtext mit Zeitangaben)
-- Songs als Versionen zusammenfassen („Phase 1.3“ bis „1.8“ werden ein Song) und Versionen wieder als eigenen Song abtrennen
-- Songliste: neueste Version in der Zeile, darunter „↳ Version 1–7“ zum Aufklappen und Abspielen
-- Hörkurve gut sichtbar: Karte auf der Startseite, Seite „Hörkurven“ im Menü und eigener Reiter im großen Player
-- Neu: Hörkurve – an welcher Stelle Hörer abspringen und was sie mehrmals hören
-- Am PC: Bounce-Ordner – was du exportierst, ist von selbst in iTape, als neue Version oder neuer Song
-- Neue Version? Wer den Song in einer gemeinsamen Playlist oder als Link gespeichert hat, bekommt eine Mitteilung
-- Songtext bearbeiten – Zeilen verschieben, ab einer Zeile neu tippen, Text ändern
-- Songtext läuft im großen Player Zeile für Zeile unter dem Cover mit
-- Die Schallplatte ist wieder rund
-- Lieblingssongs-Kachel mit den Covern deiner Lieblingssongs
-- Immer die neueste Version oben, ältere zum Aufklappen
-- Lieblingssongs: deine Favoriten und was dir in Discover gefällt
-- Songtext, der mit dem Song mitläuft: einfach beim Hören mittippen
-- A-B-Schleife, Tempo, Abschnitte, Aufgaben aus Kommentaren
-- Abstimmung „Welche Version ist besser?“, Alben mit Release-Datum
-- Papierkorb, ganze Playlists offline, ZIP-Sicherung, QR-Code
+- „Neuigkeiten“ zeigt nur noch, was in der neuesten Version dazugekommen ist
+- Alle Funktionen zum Nachlesen: in den Einstellungen unter „Alle Funktionen“
