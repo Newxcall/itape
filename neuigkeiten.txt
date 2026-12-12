@@ -1,2 +1,3 @@
-- Neu: Party. Mit Link oder QR-Code einladen, alle hören gleichzeitig dasselbe und füllen die Warteschlange. Gäste brauchen kein Konto
-- Behoben: Der QR-Code beim Teilen ließ sich nicht scannen
+- Party startet jetzt mit einem Tipp: erstellen, und die Musik läuft
+- Dein Name gilt in jeder Party, ändern kannst du ihn unter „Party“ oder in den Einstellungen
+- Gäste tippen nur noch auf „Mitmachen“ und können immer mithören und Songs hinzufügen

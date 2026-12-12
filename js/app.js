@@ -349,7 +349,7 @@ const pages = {
       : html`<p class="muted">Hier stehen die Songs, die du zuletzt gehört hast.</p>`}</div>`;
   },
 
-  party: (arg) => party.page(arg),
+  party: () => party.page(),
   funktionen: () => html`<div class="page"><div class="head"><div><h1>Alle Funktionen</h1><p class="sub">Was iTape kann und wo du es findest</p></div></div>
     <div class="features">${FEATURES.map(([g, l], i) => html`<details data-g="${i}" ${openFeat.has(i) ? "open" : ""}><summary>${g}</summary><dl>${l.map(([n, t]) => html`<dt>${n}</dt><dd>${t}</dd>`)}</dl></details>`)}</div></div>`,
 
@@ -430,7 +430,7 @@ const pages = {
       ${ios ? sec("Als App installieren", html`<p class="muted" style="margin-top:8px">In Safari unten auf Teilen tippen, dann auf „Zum Home-Bildschirm“.${on ? "" : " Das schützt auch deine Songs: Safari löscht sie sonst, wenn du die Seite länger nicht öffnest."}</p>`) : ""}
       ${on ? sec("Offline", html`<p class="muted" style="margin-top:8px">${offline.saved.size ? count(offline.saved.size) + " auf diesem Gerät gespeichert." : "Noch nichts gespeichert."} Lieblingssongs lädt die App von selbst herunter, ganze Playlists im Menü der Playlist.</p>`) : ""}
       ${n ? sec("Sicherung", html`<p class="muted" style="margin:8px 0 12px">Alle Songs mit Bild, Songtext, Notizen und Kommentaren als ZIP-Datei. Bei vielen Songs dauert das etwas.</p><label class="check"><input type="checkbox" id="zipall">Alle Versionen, nicht nur die aktuelle</label><p style="margin-top:12px"><button class="btn btn-ghost" data-act="backup">Sicherung herunterladen</button></p>`) : ""}
-      ${sec("Konto", on ? html`<p class="muted" style="margin:8px 0 14px">${api.email()}</p><div class="row-btns"><button class="btn btn-ghost" data-act="logout">Abmelden</button>${p.boss ? "" : html`<button class="btn btn-danger" data-act="account-del">Konto löschen</button>`}</div>`
+      ${sec("Konto", on ? html`<p class="muted" style="margin:8px 0 14px">${api.email()}<br>Name in Partys: ${party.name()}</p><div class="row-btns"><button class="btn btn-ghost" data-act="party-name">Name ändern</button><button class="btn btn-ghost" data-act="logout">Abmelden</button>${p.boss ? "" : html`<button class="btn btn-danger" data-act="account-del">Konto löschen</button>`}</div>`
         : html`<p class="muted" style="margin:8px 0 14px">Ohne Konto liegen deine Songs nur auf diesem Gerät. Mit Konto hast du sie überall und kannst sie teilen.</p><div class="row-btns"><a class="btn btn-main" href="#/anmelden/neu">Konto erstellen</a><a class="btn btn-ghost" href="#/anmelden">Anmelden</a></div>`)}
       ${update.state.now ? sec("Version", html`<p class="muted" style="margin:8px 0 14px">iTape ${update.state.now}${update.outdated() ? ` ist veraltet, ${update.outdated()} ist verfügbar.` : " ist aktuell."}</p>${update.outdated() ? html`<button class="btn btn-main" data-act="${update.ready() ? "update" : "update-now"}">Updaten</button>` : ""}`) : ""}
       ${sec("Alle Funktionen", html`<p class="muted" style="margin:8px 0 14px">Was iTape kann und wo du es findest.</p><a class="btn btn-ghost" href="#/funktionen">Nachlesen</a>`)}
@@ -1216,7 +1216,7 @@ const actions = {
       { label: "Umbenennen", run: () => form("Playlist umbenennen", field("Name", "t", p.title), "Speichern", (f) => act("playlist_save", { ...p, title: f.get("t") })) },
       { label: "Playlist verlassen", bad: true, run: () => form(`„${p.title}“ verlassen?`, html`<p class="muted">Deine Songs darin hören die anderen dann nicht mehr.</p>`, "Verlassen", async () => { await act("playlist_delete", { id: p.id }); location.hash = "#/"; }, true) }]);
     menu(p.title, [
-      p.songs.length > 0 && { label: "Party öffnen", run: () => { location.hash = "#/party/" + p.id; } },
+      p.songs.length > 0 && { label: "Party erstellen", run: () => api.loggedIn() ? party.create(p.id) : needAccount("Für eine Party brauchst du ein Konto") },
       api.loggedIn() && { label: "Freunde einladen", run: () => invite(p) },
       { label: KIND[p.kind] ? "Art und Release-Datum" : "Als Album, EP oder Projekt", run: () => form(p.title, projFields(p), "Speichern", (f) => act("playlist_save", { id: p.id, title: p.title, songs: p.songs, kind: f.get("kind"), release: relOf(f) })) },
       api.loggedIn() && { label: offList(p.id) ? "Nicht mehr offline speichern" : "Offline speichern", run: () => {
