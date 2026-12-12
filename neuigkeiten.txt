@@ -1,3 +1,3 @@
-- Party startet jetzt mit einem Tipp: erstellen, und die Musik läuft
-- Dein Name gilt in jeder Party, ändern kannst du ihn unter „Party“ oder in den Einstellungen
-- Gäste tippen nur noch auf „Mitmachen“ und können immer mithören und Songs hinzufügen
+- Party: nur noch Name eingeben und los. Ist der Name gemerkt, startet sie direkt aus dem Menü
+- Die Songs suchst du in der Party aus. Im Menü einer Playlist startet sie gleich mit deren Songs
+- Den Namen änderst du in den Einstellungen unter Konto

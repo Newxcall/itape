@@ -1216,7 +1216,7 @@ const actions = {
       { label: "Umbenennen", run: () => form("Playlist umbenennen", field("Name", "t", p.title), "Speichern", (f) => act("playlist_save", { ...p, title: f.get("t") })) },
       { label: "Playlist verlassen", bad: true, run: () => form(`„${p.title}“ verlassen?`, html`<p class="muted">Deine Songs darin hören die anderen dann nicht mehr.</p>`, "Verlassen", async () => { await act("playlist_delete", { id: p.id }); location.hash = "#/"; }, true) }]);
     menu(p.title, [
-      p.songs.length > 0 && { label: "Party erstellen", run: () => api.loggedIn() ? party.create(p.id) : needAccount("Für eine Party brauchst du ein Konto") },
+      p.songs.length > 0 && { label: "Party mit dieser Playlist", run: () => api.loggedIn() ? party.create(p.id) : needAccount("Für eine Party brauchst du ein Konto") },
       api.loggedIn() && { label: "Freunde einladen", run: () => invite(p) },
       { label: KIND[p.kind] ? "Art und Release-Datum" : "Als Album, EP oder Projekt", run: () => form(p.title, projFields(p), "Speichern", (f) => act("playlist_save", { id: p.id, title: p.title, songs: p.songs, kind: f.get("kind"), release: relOf(f) })) },
       api.loggedIn() && { label: offList(p.id) ? "Nicht mehr offline speichern" : "Offline speichern", run: () => {

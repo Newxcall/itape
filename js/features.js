@@ -43,10 +43,10 @@ export const FEATURES = [
     ["Abstimmen lassen", "Andere entscheiden, welche von zwei Versionen besser ist. Im selben Fenster, sobald ein Song mehrere Versionen hat."],
   ]],
   ["Party", [
-    ["Party erstellen", "Im Menü oben links unter „Party“ oder im Menü einer Playlist. Ein Tipp, dann läuft die Musik. Welche Songs dabei sind und wie du heißt, merkt sich die App."],
+    ["Party erstellen", "Im Menü oben links unter „Party“ . Beim ersten Mal gibst du deinen Namen ein, danach startet sie direkt. Im Menü einer Playlist startet sie gleich mit deren Songs. Den Namen änderst du in den Einstellungen unter Konto."],
     ["Einladen", "Mit Link oder QR-Code. Deine Gäste brauchen kein Konto und keine App."],
     ["Gleichzeitig hören", "Alle Geräte spielen dieselbe Stelle. Klingt eines versetzt, etwa über Bluetooth, hilft „Klingt es versetzt?“."],
-    ["Warteschlange", "Jeder kann Songs hinzufügen: aus deiner Auswahl, aus Discover oder eigene aus dem Konto. Wünsche kommen vor deiner Auswahl dran."],
+    ["Warteschlange", "Jeder kann Songs hinzufügen: aus Discover oder eigene aus dem Konto. Wünsche kommen vor den Songs einer mitgebrachten Playlist dran."],
     ["Ton aus", "Läuft die Musik schon über einen Lautsprecher, schalte in der Party den Ton auf deinem Handy aus. Songs hinzufügen geht trotzdem."],
   ]],
   ["Rückmeldungen", [

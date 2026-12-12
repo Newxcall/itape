@@ -338,9 +338,7 @@ h2 + .swatches { margin-top: 16px; }
 .merge-list .sub { font-size: 12px; color: var(--dim); }
 
 /* Party */
-.party-door { display: grid; gap: 18px; } .party-new { display: grid; gap: 22px; max-width: 460px; } .party-new h1 + p { margin-top: 8px; }
-.party-set { background: var(--surface); border-radius: 14px; padding: 0 16px; } .party-set > * { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; text-align: left; } .party-set > * + * { border-top: 1px solid var(--line); }
-.party-set > * > span:first-child { flex: none; color: var(--muted); } .party-set select { flex: 1; min-width: 0; background: none; border: 0; padding: 0; min-height: 44px; font-weight: 600; text-align: right; text-align-last: right; } .party-set option { background: var(--surface-2); } .party-set b { flex: 1; min-width: 0; text-align: right; font-weight: 600; }
+.party-door { display: grid; gap: 18px; } .party-first { width: 100%; }
 .party { display: grid; gap: 34px; max-width: 980px; margin: 0 auto; } .party > * { min-width: 0; }
 .party-song { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 18px; align-items: center; } .party-song .cover { border-radius: 14px; } .party-song .sub { margin-top: 6px; color: var(--muted); } .party-empty { display: grid; gap: 8px; }
 .party-prog { margin: 20px 0 6px; } .party-side .qr { margin: 0; width: 100%; } .party .link-btn { color: var(--muted); font-size: 14px; min-height: 44px; } .party-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 0 18px; } .party-wait { margin: -4px 0 18px; }
