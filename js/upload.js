@@ -12,7 +12,7 @@ export const isAudio = (f) => TYPES.includes(extOf(f)) || (f.type.startsWith("au
 
 // ---------- Qualität ----------
 // "voll" = ohne Verlust, sonst MP3 mit so vielen kbit/s
-const QUALITY = [["voll", "Ohne Qualitätsverlust"], ["320", "MP3, 320 kbit/s"], ["256", "MP3, 256 kbit/s"], ["192", "MP3, 192 kbit/s"], ["128", "MP3, 128 kbit/s"]];
+export const QUALITY = [["voll", "Ohne Qualitätsverlust"], ["320", "MP3, 320 kbit/s"], ["256", "MP3, 256 kbit/s"], ["192", "MP3, 192 kbit/s"], ["128", "MP3, 128 kbit/s"]];
 export const quality = () => { const q = store.get("quality"); return QUALITY.some(([k]) => k === q) ? q : "320"; };
 export function setQuality(q) {
   store.set("quality", q);

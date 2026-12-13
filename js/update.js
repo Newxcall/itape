@@ -42,8 +42,13 @@ export async function apply() {
 export async function force() {
   reg ??= await navigator.serviceWorker.register("sw.js");
   await reg.update();
-  if (reg.installing) await done(reg.installing);
-  await read();
+  // Die neue Version kann noch laden oder gerade erst bereitgelegt werden. Darum nachsehen, bis sie da ist (höchstens 2 Minuten).
+  const busy = () => reg.installing || reg.waiting || reg.active?.state === "activating", start = Date.now();
+  for (let quiet = 0; quiet < 10 && Date.now() - start < 120000; quiet = busy() ? 0 : quiet + 1) {
+    await read();
+    if (ready()) break;
+    await new Promise((ok) => setTimeout(ok, 150));
+  }
   if (!ready()) return false;
   await apply();
   return true;

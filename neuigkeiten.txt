@@ -1,3 +1,6 @@
-- Party läuft jetzt im normalen Player, ohne eigene Ansicht: Song antippen, überspringen und pausieren gilt für alle
-- Starten über das Leute-Symbol im Player. Was gerade läuft, läuft für alle weiter
-- Eingeladene kommen direkt ins normale iTape, fügen Songs zur Warteschlange hinzu und können überspringen
+- Startseite mit „Weiterhören“: deine zuletzt gehörten Songs stehen ganz oben
+- Am PC steht das Menü fest links, und deine Musik hat mehr Platz
+- Der große Player nimmt die Farbe des Covers an
+- Songseite mit Reitern für Kommentare, Songtext, Hörer und Versionen
+- Einstellungen als übersichtliche Liste
+- Ruhigere Songliste: „Senden“ steht jetzt im Menü mit den drei Punkten
