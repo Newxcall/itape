@@ -4,6 +4,7 @@ import * as art from "./art.js";
 import * as P from "./player.js";
 import * as pebble from "./pebble.js";
 import { $, $$, html, icon, time, store } from "./util.js";
+import * as motion from "./motion.js";
 
 const bars = (peaks, w = 2, gap = 1) => peaks.map((p, i) => `M${i * (w + gap)} ${50 - p / 2}h${w}v${p}h-${w}z`).join("");
 
@@ -92,6 +93,7 @@ export function drawPlayer() {
   if (pebble.song && !playing && !partyOn()) return drawPebble();
   clearInterval(pebbleTick); pebbleTick = 0;
   const pt = partyOn();
+  if (mini.hidden && (t || pt)) motion.rise(mini, 60);
   mini.hidden = !t && !pt;
   if (!t) { miniKey = ""; document.body.classList.remove("playing"); for (const r of $$(".row.now")) r.classList.remove("now"); if (big.open) big.close();
     if (pt) mini.innerHTML = html`<button class="what" data-act="party"><span class="cover party-tile">${icon("people")}</span><span style="min-width:0"><b class="cut">${pt.label}</b><span class="sub cut">Tippe einen Song an, dann läuft er bei allen</span></span></button>${partyIcon()}`;
@@ -103,8 +105,9 @@ export function drawPlayer() {
       <button class="icon only-wide" data-act="prev" aria-label="Zurück">${icon("prev")}</button><button class="icon" data-act="toggle"></button><button class="icon" data-act="next" aria-label="Weiter">${icon("next")}</button>
       <div class="mid num"><span class="t-now"></span>${wave(song, v, false)}<span>${time(v.duration)}</span><input class="vol" type="range" min="0" max="1" step="0.01" value="${P.volume()}" aria-label="Lautstärke"></div>${partyIcon(pt ? "" : "only-wide")}<span class="run"></span>`;
   }
+  if (miniSong !== song.id) { if (miniSong) motion.rise($(".what", mini), 8); miniSong = song.id; }
   if (big.open) drawBig();
-  for (const b of $$('[data-act="toggle"]')) { b.innerHTML = icon(playing ? "pause" : "play"); b.setAttribute("aria-label", playing ? "Pause" : "Abspielen"); }
+  for (const b of $$('[data-act="toggle"]')) { const was = b.getAttribute("aria-label"); b.innerHTML = icon(playing ? "pause" : "play"); if (was && was !== (playing ? "Pause" : "Abspielen")) motion.pop(b.firstElementChild); b.setAttribute("aria-label", playing ? "Pause" : "Abspielen"); }
   document.body.classList.toggle("playing", playing);
   for (const r of $$(".row[data-song]")) r.classList.toggle("now", r.dataset.song === song.id);
   tick();
@@ -154,7 +157,12 @@ export function openBig() {
 }
 export const closeBig = () => { if (big.open) morph(large, () => big.close(), small); };
 big.addEventListener("cancel", (e) => { e.preventDefault(); closeBig(); }); // Escape oder Zurück-Geste
-export function setTab(t) { tab = t; drawPlayer(); }
+export function setTab(t) {
+  const q = () => $$(".rest .seg button", big), a = q(), i = a.findIndex((b) => b.matches("[aria-selected=true]")), was = a[i]?.getBoundingClientRect();
+  tab = t; drawPlayer();
+  const l = q(), j = l.findIndex((b) => b.matches("[aria-selected=true]"));
+  if (i !== j) { motion.glide(l[j], was, "::after"); motion.pane($(".rest .seg + div", big), Math.sign(j - i)); }
+}
 let curveTab = null; // Reiter „Hörkurve“ für eigene Songs, kommt aus der App
 export const setCurveTab = (fn) => { curveTab = fn; };
 
@@ -180,6 +188,7 @@ function paint(song) {
   tones.get(k).then(set);
 }
 
+let miniSong = "", bigSong = "";
 function drawBig() {
   // Wer gerade einen Kommentar schreibt, wird nicht unterbrochen
   const a = document.activeElement;
@@ -220,6 +229,7 @@ function drawBig() {
         ? html`<ul class="rows" style="border:0">${up.map((i, n) => { const r = P.resolve(i); return r && html`<li class="row"><button class="open" data-act="jump" data-i="${P.state.index + 1 + n}">${cover(r.song)}<span style="min-width:0"><b class="cut">${r.song.title}</b><span class="sub cut">${[r.song.artist, i.by && !i.bg ? "von " + i.by : ""].filter(Boolean).join(" · ")}</span></span></button>
             ${pt && !pt.can(i) ? "" : html`<button class="icon" data-act="unqueue" data-i="${P.state.index + 1 + n}" aria-label="${r.song.title} aus der Warteschlange nehmen">${icon("x")}</button>`}</li>`; })}</ul>`
         : html`<p class="muted">${pt ? "Danach kommt nichts mehr. Über „Mehr“ bei einem Song fügt ihr etwas hinzu." : "Danach kommt nichts mehr."}</p>`}</div></div>`;
+  if (bigSong !== song.id) { if (bigSong && !big.classList.contains("morph")) { motion.rise($(".title", big)); motion.rise($(".title + p", big), 14); } bigSong = song.id; }
   const pb = $(".party-btn", big); if (pb) pb.hidden = !!pt; // in der Party steht sie schon unter dem Titel
   const tb = $('[data-act="timer"]', big), z = P.sleeping();
   if (tb) tb.hidden = !!pt;

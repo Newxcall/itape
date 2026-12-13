@@ -1,6 +1,4 @@
-- Startseite mit „Weiterhören“: deine zuletzt gehörten Songs stehen ganz oben
-- Am PC steht das Menü fest links, und deine Musik hat mehr Platz
-- Der große Player nimmt die Farbe des Covers an
-- Songseite mit Reitern für Kommentare, Songtext, Hörer und Versionen
-- Einstellungen als übersichtliche Liste
-- Ruhigere Songliste: „Senden“ steht jetzt im Menü mit den drei Punkten
+- Alles bewegt sich jetzt weich, wenn du dich durchklickst
+- Tippst du eine Playlist oder ein Projekt an, wächst das Cover an seinen neuen Platz
+- Die große farbige Karte auf der Startseite ist zurück
+- Reiter, Menü und Knöpfe reagieren sichtbar auf jeden Tipp

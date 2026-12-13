@@ -6,6 +6,7 @@ import * as up from "./upload.js";
 import * as local from "./local.js";
 import * as push from "./push.js";
 import * as art from "./art.js";
+import * as motion from "./motion.js";
 import * as update from "./update.js";
 import { cover, picture, wave, comments, drawPlayer, openBig, closeBig, setTab, tick, sound, sections, abTap, nextRate, lyrics, parseLyrics, plainLyrics, toLrc, hasStamps, retime, setCurveTab, setPebbleLookup } from "./parts.js";
 import { Zip, clean } from "./zip.js";
@@ -178,7 +179,7 @@ async function loadDiscover() {
   if (!q && !t && api.loggedIn() && lib.follows?.length) d.feed = (await call("feed").catch(() => ({ songs: [] }))).songs;
   if (q !== wanted || t !== genre) return;
   take("top", d.top); take("public", d.songs); take("feed", d.feed ?? []); found = d;
-  if ($("#found")) { $("#found").innerHTML = foundHtml(); drawPlayer(); }
+  if ($("#found")) { $("#found").innerHTML = foundHtml(); drawPlayer(); motion.list($("#found")); }
 }
 async function loadPerson(slug) {
   const d = await call("profile", { slug, visit: slug !== lib.profile?.slug && person?.slug !== slug }, true).catch((e) => ({ error: e.message, slug, songs: [] }));
@@ -247,19 +248,31 @@ const report = (what, title) => form(`„${title}“ melden`, html`<label class=
 
 const HOME = 20; // so viele Songs zeigt die Startseite
 const newest = () => [...lib.songs].sort((a, b) => b.created - a.created);
-// Eine Zeile ganz oben, nur wenn es etwas gibt: Update, Neuigkeiten oder eine Reaktion. Einmal gelesen, ist sie weg.
-let news = [];
-function notice() {
-  const line = (act, label, text, close) => html`<section class="notice"><button class="say-it" data-act="${act}"><b>${label}</b> <span class="${close === "news-seen" ? "more" : ""}">${text}</span></button>${close ? html`<button class="icon" data-act="${close}" aria-label="Ausblenden">${icon("x")}</button>` : ""}</section>`;
-  if (update.ready()) return line("update", `iTape ${update.state.next} ist da.`, "Jetzt updaten");
-  if (news.length && store.get("newsSeen") !== news[0]) return line("news", `Neu in iTape${update.state.now ? " " + update.state.now : ""}`, "Ansehen", "news-seen");
-  const l = lastReaction();
-  return l && l.at > store.get("reactSeen", 0) && Date.now() / 1000 - l.at < 7 * 86400 ? line("react", l.text, ago(l.at), "react-seen") : "";
+// Werbefläche auf der Startseite: Neuigkeiten, letzte Reaktion, neuester Song. Rutscht von selbst weiter.
+let news = [], slide = 0, held = false;
+function promo() {
+  const top = newest()[0], said = lib.songs.flatMap((s) => s.comments.filter((c) => !c.owner).map((c) => ({ s, at: c.created, text: `${c.name}: „${c.body}“` })));
+  const last = [...said, ...heard().map((p) => ({ s: song(p.song), at: p.last, text: `${p.name || "Jemand"} hat „${song(p.song).title}“ gehört` }))].sort((a, b) => b.at - a.at)[0];
+  const l = [update.ready() && { label: "Update verfügbar", text: `iTape ${update.state.next} ist da`, pic: art.url(2), act: "update" }, news.length && { label: `Neu in iTape ${update.state.now}`.trim(), text: news[0], pic: art.url(8), act: "news" },
+    last && { label: "Letzte Reaktion, " + ago(last.at), text: last.text, pic: picture(last.s), id: last.s.id },
+    top && { label: "Neuester Song", text: top.title, pic: picture(top), id: top.id }].filter(Boolean);
+  return !l.length ? "" : html`<section class="promo" aria-label="Neuigkeiten"><div class="slides">${l.map((x) => { const body = html`<img src="${x.pic}" alt=""><span>${x.label}</span><b>${x.text}</b>`; return x.act ? html`<button data-act="${x.act}">${body}</button>` : html`<a href="#/song/${x.id}">${body}</a>`; })}</div>
+    ${l.length > 1 ? html`<div class="pips">${l.map((x, i) => html`<button data-act="slide" data-i="${i}" aria-label="${x.label}"></button>`)}</div>` : ""}</section>`;
 }
-function lastReaction() {
-  const said = lib.songs.flatMap((s) => s.comments.filter((c) => !c.owner).map((c) => ({ s, at: c.created, text: `${c.name}: „${c.body}“` })));
-  return [...said, ...heard().map((p) => ({ s: song(p.song), at: p.last, text: `${p.name || "Jemand"} hat „${song(p.song).title}“ gehört` }))].sort((a, b) => b.at - a.at)[0];
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const slideTo = (i, smooth = true) => { const e = $(".slides"); e?.scrollTo({ left: i * e.clientWidth, behavior: smooth && !still.matches ? "smooth" : "instant" }); };
+const pips = () => document.querySelectorAll(".pips button").forEach((b, i) => b.toggleAttribute("aria-current", i === slide));
+function mountPromo() {
+  const e = $(".slides");
+  if (!e) return;
+  slide = Math.min(slide, e.children.length - 1); slideTo(slide, false); pips();
+  e.onscroll = () => { const i = Math.round(e.scrollLeft / e.clientWidth); if (i !== slide) { slide = i; pips(); } };
+  e.onpointerdown = () => { held = true; }; // wer selbst wischt, wird nicht weitergeschoben
 }
+setInterval(() => {
+  const e = $(".slides");
+  if (e && e.children.length > 1 && !held && !document.hidden && !$("dialog[open]") && !e.parentElement.matches(":hover, :focus-within")) slideTo((slide + 1) % e.children.length);
+}, 6000);
 // Zuletzt gehörte Songs als breite Kacheln, ein Tipp spielt weiter
 function quick() {
   const l = lists.recent = store.get("recent", []).map((x) => lookup(x.id)?.id).filter(Boolean);
@@ -286,7 +299,7 @@ const pages = {
       <p style="margin-top:14px"><a class="btn btn-main" href="#/hochladen">Songs hochladen</a></p>${api.loggedIn() ? "" : html`<p><a class="btn btn-ghost" href="#/anmelden">Ich habe schon ein Konto</a></p>`}</div>` : html`<p class="muted blank">Wird geladen</p>`;
     // Zuerst die eigene Musik: Weiterhören, Playlists, Projekte, Geteiltes, dann die neuesten Songs.
     const l = newest();
-    return html`<div class="page home"><h1 class="sr">Bibliothek</h1>${tabs("library")}${notice()}${quick()}
+    return html`<div class="page home"><h1 class="sr">Bibliothek</h1>${tabs("library")}${promo()}${quick()}
       ${lib.songs.length || lib.liked?.length || lib.playlists.some((p) => !KIND[p.kind]) ? html`<section><h2>Playlists</h2><ul class="tiles">${lib.songs.length || lib.liked?.length ? likesTile() : ""}${lib.playlists.filter((p) => !KIND[p.kind]).map((p) => html`<li><a href="#/playlist/${p.id}">${cover(p.songs.map(lookup).find(Boolean))}<b class="cut">${p.title}</b><span class="sub cut">${count(p.songs.length)}</span></a></li>`)}</ul></section>` : ""}
       ${projects().length ? html`<section><h2>Projekte</h2><ul class="tiles">${projects().map((p) => html`<li><a href="#/playlist/${p.id}">${cover(p.songs.map(lookup).find(Boolean))}<b class="cut">${p.title}</b><span class="sub cut">${[KIND[p.kind], p.release ? relText(p.release) : count(p.songs.length)].join(" · ")}</span></a></li>`)}</ul></section>` : ""}
       ${lib.saved?.length ? html`<section><h2>Geteilt</h2><ul class="tiles">${lib.saved.map(savedTile)}</ul></section>` : ""}
@@ -856,6 +869,7 @@ function render() {
   // Beim stillen Aktualisieren niemanden beim Tippen unterbrechen
   if (out && route === lastRoute) return;
   if (route === lastRoute && (main.contains(a) && a.matches("input:not([type=file]):not([type=checkbox]), textarea, select") && (a.value || a.id === "q") || name === "hochladen" && !out && !guest)) { if (a.id === "q") $("#list").innerHTML = listHtml(); return drawPlayer(); }
+  const cold = $$("#main .icon[aria-pressed=false]").map((b) => b.dataset.act + b.dataset.id); // noch graue Herzen
   bar(name, arg, out, share?.[2]);
   if (out) loginView(arg === "neu");
   else main.innerHTML = guest ? guestView(share[2]) : pages[name](arg);
@@ -864,6 +878,8 @@ function render() {
   if (route !== lastRoute) { drawer.close(); if (lastRoute !== null) main.focus({ preventScroll: true }); scrollTo(0, 0); closeBig(); closeSheet(); }
   const fresh = route !== lastRoute, slug = arg || lib.profile?.slug;
   lastRoute = route;
+  mountPromo(); if (fresh) motion.enter(main, route); else motion.again(main);
+  if (!fresh) for (const b of $$("#main .icon.on[aria-pressed=true]")) if (cold.includes(b.dataset.act + b.dataset.id)) motion.pop(b.firstElementChild); // Herz springt beim Antippen
   drawSide(); drawPlayer();
   if (knock) { const k = knock; knock = ""; party.door(k); }
   if (guest || out) return;
@@ -980,7 +996,7 @@ let sideNow = "";
 function drawSide() {
   const on = !$(".login") && (!guest || api.loggedIn()), h = on ? String(html`<a class="brand" href="#/">iTape</a>${navHtml()}`) : "";
   document.body.classList.toggle("has-side", on);
-  if (h !== sideNow) { sideNow = h; const y = sideEl.scrollTop; sideEl.innerHTML = h; sideEl.scrollTop = y; }
+  if (h !== sideNow) { sideNow = h; const y = sideEl.scrollTop, was = $("[aria-current]", sideEl)?.getBoundingClientRect(); sideEl.innerHTML = h; sideEl.scrollTop = y; motion.glide($("[aria-current]", sideEl), was, "::before"); }
 }
 sideEl.addEventListener("click", (e) => { if (e.target.closest("a")) up.into(null); });
 const drawer = $("#drawer");
@@ -1004,7 +1020,13 @@ const actions = {
   "abo-portal": () => call("plan_portal").then((d) => { location.href = d.url; }, (e) => toast(e.message)),
   "account-del": () => form("Konto löschen?", html`<p class="muted">Alle deine Songs, Playlists und Teilen-Links werden endgültig gelöscht.</p>`, "Endgültig löschen", async () => { await call("account_delete"); await leave(); toast("Dein Konto ist gelöscht."); }, true),
   toggle: P.toggle, next: P.next, prev: P.prev, big: openBig, small: closeBig,
-  "song-tab"(d) { songTab = d.tab; for (const b of $$("#main .song-seg button")) b.setAttribute("aria-selected", b.dataset.tab === d.tab); for (const p of $$("#main .pane")) p.hidden = p.dataset.pane !== d.tab; },
+  "song-tab"(d) {
+    const l = $$("#main .song-seg button"), a = l.findIndex((b) => b.matches("[aria-selected=true]")), b = l.findIndex((x) => x.dataset.tab === d.tab), was = l[a]?.getBoundingClientRect();
+    if (a === b) return;
+    songTab = d.tab; l.forEach((x, i) => x.setAttribute("aria-selected", i === b));
+    for (const p of $$("#main .pane")) { p.hidden = p.dataset.pane !== d.tab; if (!p.hidden) motion.pane(p, Math.sign(b - a)); }
+    motion.glide(l[b], was, "::after"); l[b].scrollIntoView({ block: "nearest", inline: "nearest" });
+  },
   tab: (d) => setTab(d.tab), jump: (d) => P.jump(+d.i), unqueue: (d) => P.removeAt(+d.i),
   "mode-shuffle"() { if (P.party()) return P.setShuffle(true); P.setShuffle(!P.state.shuffle); toast(P.state.shuffle ? "Zufällige Reihenfolge an." : "Zufällige Reihenfolge aus."); },
   "mode-repeat"() { const n = { off: "all", all: "one", one: "off" }[P.state.repeat]; P.setRepeat(n); toast({ off: "Wiederholen aus.", all: "Alle Songs werden wiederholt.", one: "Dieser Song wird wiederholt." }[n]); },
@@ -1135,10 +1157,8 @@ const actions = {
       r.token && { label: "Song aus Discover entfernen", bad: true, run: () => form("Song entfernen?", html`<p class="muted">Er lässt sich danach nicht mehr veröffentlichen.</p>`, "Entfernen", () => act("report_do", { id: r.id, what: "song" }), true) },
       { label: r.blocked ? "Profil wieder freigeben" : "Profil sperren", bad: !r.blocked, run: () => todo("profile", r.blocked ? "Profil ist wieder frei." : "Profil ist gesperrt.") }]);
   },
-  news: () => { if (store.get("newsSeen") !== news[0]) { store.set("newsSeen", news[0]); render(); } openSheet(html`<h2>Neu in dieser Version</h2><ul class="news">${news.map((n) => html`<li>${n}</li>`)}</ul><p style="margin-top:18px"><a class="btn btn-ghost" href="#/funktionen">Alle Funktionen</a></p>`); },
-  "news-seen": () => { store.set("newsSeen", news[0]); render(); },
-  "react-seen": () => { store.set("reactSeen", lastReaction()?.at ?? 0); render(); },
-  react() { const l = lastReaction(); store.set("reactSeen", l.at); location.hash = "#/song/" + l.s.id; },
+  news: () => openSheet(html`<h2>Neu in dieser Version</h2><ul class="news">${news.map((n) => html`<li>${n}</li>`)}</ul><p style="margin-top:18px"><a class="btn btn-ghost" href="#/funktionen">Alle Funktionen</a></p>`),
+  slide: (d) => { held = true; slideTo(+d.i); },
   "nav-close": () => drawer.close(),
   async push(d, el) {
     el.disabled = true;
