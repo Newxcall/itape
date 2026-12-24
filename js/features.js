@@ -2,14 +2,14 @@
 // [Gruppe, [[Funktion, was sie tut und wo man sie findet], …]]
 export const FEATURES = [
   ["Hochladen", [
-    ["Songs hochladen", "Oben auf das Plus tippen. Es gehen MP3, WAV, FLAC, OGG, Opus, M4A, AAC und AIFF, auch mehrere auf einmal."],
+    ["Songs hochladen", "Auf das Plus tippen: am Handy unten in der Mitte, am PC oben links. Es gehen MP3, WAV, FLAC, OGG, Opus, M4A, AAC und AIFF, auch mehrere auf einmal."],
     ["Qualität", "MP3 oder ohne Qualitätsverlust. Einstellungen → Hochladen."],
     ["Eigenes Bild", "Beim Hochladen oder später unter „Angaben bearbeiten“. Ohne Bild bekommt der Song einen eigenen Farbverlauf."],
-    ["Tonart und Tempo", "Erkennt iTape beim Hochladen von selbst. Beides steht auf der Songseite."],
+    ["Tonart und Tempo", "Erkennt iTape beim Hochladen von selbst. Beides steht auf der Songseite und am PC in der Songliste."],
     ["Bounce-Ordner (nur am PC)", "Was du in diesen Ordner exportierst, ist von selbst in iTape, als neue Version oder als neuer Song. Einstellungen → Bounce-Ordner."],
   ]],
   ["Finden", [
-    ["Suche für alles", "Findet Songs, Zeilen im Songtext, Playlists und Kommentare, auch mit kleinen Tippfehlern. Oben auf die Lupe tippen, am PC geht auch Strg + K."],
+    ["Suche für alles", "Findet Songs, Zeilen im Songtext, Playlists und Kommentare, auch mit kleinen Tippfehlern. Am Handy unten auf „Suchen“ tippen, am PC geht auch Strg + K."],
     ["Schnell erledigen", "In der Suche auch „Playlist“, „Papierkorb“ oder „dunkel“ eingeben und mit Enter bestätigen."],
   ]],
   ["Anhören", [
@@ -24,11 +24,13 @@ export const FEATURES = [
     ["Zuletzt gehört", "Auf der Startseite neben „Weiterhören“."],
   ]],
   ["Songs und Versionen", [
+    ["Stand", "Wie weit ein Song ist: Idee, Demo, Mix, Master oder Fertig. In der Songliste am PC in die Spalte „Stand“ klicken, am Handy über die drei Punkte, oder auf der Songseite. Nur du siehst ihn."],
+    ["Alle Songs", "Oben nach Stand auswählen. Am PC stehen Tonart, Tempo und Datum daneben, ein Klick auf die Spalte sortiert. Am Handy sortierst du neben dem Suchfeld."],
     ["Neue Version hochladen", "Auf der Songseite im Reiter „Versionen“. Alte Versionen bleiben erhalten und lassen sich in der Songliste aufklappen."],
     ["Versionen vergleichen", "Auf der Songseite. Beim Umschalten läuft der Song an derselben Stelle weiter."],
     ["Zusammenfassen und abtrennen", "Mehrere Songs werden zu Versionen eines Songs (Menü des Songs), eine Version wird wieder ein eigener Song (Menü der Version)."],
     ["Abschnitte", "Intro, Hook und andere Stellen markieren und direkt anspringen. Im Menü (drei Punkte) des Songs."],
-    ["Lieblingssongs", "Mit dem Herz auf der Songseite oder im großen Player. Alle zusammen stehen im Menü links."],
+    ["Lieblingssongs", "Mit dem Herz auf der Songseite oder im großen Player. Alle zusammen stehen bei den Playlists auf der Startseite, am PC auch im Menü links."],
     ["Papierkorb", "Gelöschte Songs lassen sich 30 Tage lang wiederherstellen. Einstellungen → Speicher und Sicherung."],
   ]],
   ["Songtext", [
@@ -48,7 +50,7 @@ export const FEATURES = [
     ["Abstimmen lassen", "Andere entscheiden, welche von zwei Versionen besser ist. Im selben Fenster, sobald ein Song mehrere Versionen hat."],
   ]],
   ["Party", [
-    ["Party starten", "Im Menü links oder im großen Player. Was gerade läuft, läuft für alle weiter. Beim ersten Mal gibst du deinen Namen ein."],
+    ["Party starten", "Am PC im Menü links, am Handy über das Plus, oder im großen Player. Was gerade läuft, läuft für alle weiter. Beim ersten Mal gibst du deinen Namen ein."],
     ["Einladen", "Mit Link oder QR-Code. Deine Gäste brauchen kein Konto und keine App."],
     ["Gemeinsam hören", "Alles geht wie sonst auch: Song antippen, überspringen, Pause. Es gilt dann für alle, und alle hören dieselbe Stelle."],
     ["Warteschlange", "Jeder fügt Songs über das Menü eines Songs hinzu, aus Discover oder aus seiner Bibliothek. Sie kommen vor dem Rest der laufenden Liste dran."],
@@ -57,9 +59,9 @@ export const FEATURES = [
   ]],
   ["Rückmeldungen", [
     ["Kommentare", "Hängen an einer Stelle im Song und erscheinen dort beim Abspielen. Die Buchstaben auf der Welle zeigen, wer etwas geschrieben hat. Ein Tipp darauf springt hin."],
-    ["Aufgaben", "Alle Wünsche aus den Kommentaren zum Abhaken. Im Menü links unter „Rückmeldungen“."],
+    ["Aufgaben", "Alle Wünsche aus den Kommentaren zum Abhaken. Unter „Rückmeldungen“."],
     ["Lob", "Kommentare wie „Hook ist super“ zählen nicht als Aufgabe. Hat sich iTape vertan, tippe beim Kommentar auf „Aufgabe“ oder „Lob“."],
-    ["Zuhörer", "Wer welchen Song wie oft gehört hat. Im Menü links unter „Rückmeldungen“."],
+    ["Zuhörer", "Wer welchen Song wie oft gehört hat. Unter „Rückmeldungen“."],
     ["Hörkurve", "An welcher Stelle Hörer abspringen und was sie mehrmals hören. Unter „Rückmeldungen“, auf der Songseite unter „Hörer“ oder im großen Player."],
     ["Mitteilungen", "Wenn jemand deinen Song hört, dazu ein Wochenrückblick am Montag. Einstellungen → Mitteilungen."],
   ]],

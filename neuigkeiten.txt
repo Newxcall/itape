@@ -1,6 +1,5 @@
-- Neuer großer Player: Songtext, Welle und Knöpfe auf einen Blick
-- Suche für alles: Songs, Songtexte, Playlists und Kommentare in einem Fenster, am PC mit Strg + K
-- Lautstärke im großen Player am PC
-- Kommentare stehen mit Anfangsbuchstaben auf der Welle, ein Tipp springt hin
-- Lob landet nicht mehr bei deinen Aufgaben
-- Kürzeres Menü, und Playlists zeigen vier Cover statt einem
+- Stand für jeden Song: von „Idee“ bis „Fertig“
+- Alle Songs am PC als Tabelle mit Tonart, Tempo und Datum, ein Klick auf die Spalte sortiert
+- Songs nach Stand auswählen, zum Beispiel alle, die noch im Mix sind
+- Am Handy eine Leiste unten: Bibliothek, Suchen, Hinzufügen, Rückmeldungen und Discover
+- Einstellungen und Konto am Handy oben rechts

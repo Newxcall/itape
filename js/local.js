@@ -41,7 +41,7 @@ const actions = {
     for (const s of data.songs) {
       const versions = [];
       for (const v of s.versions) versions.push({ ...v, url: await urlOf(v.path) });
-      songs.push({ ...s, versions, coverUrl: await urlOf(s.cover) });
+      songs.push({ stage: "", ...s, versions, coverUrl: await urlOf(s.cover) });
     }
     return { songs, playlists: data.playlists, shares: [], plan: { limit: LIMIT, local: true }, used: data.songs.flatMap((s) => s.versions).reduce((a, v) => a + v.size, 0) };
   },
@@ -55,7 +55,7 @@ const actions = {
   async song_update(b) {
     const s = song(b.id), old = s.cover;
     if (b.title !== undefined) s.title = name(b.title, "Der Song braucht einen Titel.");
-    for (const k of ["artist", "notes", "fav", "lyrics"]) if (b[k] !== undefined) s[k] = b[k];
+    for (const k of ["artist", "notes", "fav", "lyrics", "stage"]) if (b[k] !== undefined) s[k] = b[k];
     if (b.auto !== undefined) { s.auto = !!b.auto; if (s.auto) s.current = s.versions[0].id; }
     if (b.cover) s.cover = b.cover;
     await save();
@@ -143,7 +143,7 @@ export async function moveTo(remote, send, step) {
           else { const r = await remote("song_create", { title: s.title, artist: s.artist, notes: s.notes, lyrics: s.lyrics, cover, ...info }); made = r.id; map[v.id] = r.version; }
         }
         await remote("version_update", { id: map[s.current], current: true });
-        if (s.fav) await remote("song_update", { id: made, fav: true });
+        if (s.fav || s.stage) await remote("song_update", { id: made, fav: s.fav, stage: s.stage });
         for (const c of s.comments) { const r = await remote("comment_add", { version: map[c.version], name: c.name, at: c.at, body: c.body }); if (c.done) await remote("comment_done", { id: r.id, done: true }); if (typeof c.praise === "boolean") await remote("comment_praise", { id: r.id, praise: c.praise }).catch(() => {}); }
         for (const v of s.versions) if (v.marks?.length) await remote("marks_save", { version: map[v.id], marks: v.marks });
       } catch (e) { if (made) await remote("song_delete", { id: made }).catch(() => {}); throw e; } // nichts Halbes oben lassen
