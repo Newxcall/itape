@@ -10,7 +10,7 @@ const a1 = document.getElementById("audio"), a2 = a1.cloneNode();
 a2.id = "audio2"; a1.after(a2);
 let audio = a1, tail = null, tailBlob = null, fadeT = 0, fadeIn = 1;
 // Einträge der Warteschlange: { song, version } (nur Kennungen – Titel und Adressen kommen immer frisch aus der Bibliothek)
-export const state = { queue: [], index: -1, playing: false, shuffle: store.get("shuffle", false), repeat: store.get("repeat", "off") };
+export const state = { queue: [], index: -1, playing: false, from: "", shuffle: store.get("shuffle", false), repeat: store.get("repeat", "off") };
 let order = null; // Reihenfolge vor dem Mischen
 let lookup = () => null, refresh = async () => {}, notify = () => {}, tick = () => {};
 let heard = 0, lastAt = 0, listened = () => {}; // gehörte Sekunden des laufenden Songs
@@ -201,7 +201,7 @@ export function play(queue, index = 0, at = 0, keep = false) {
     const rest = state.shuffle ? mix(queue.filter((_, i) => i !== index)) : queue.slice(index + 1);
     return remote.play([queue[index], ...rest], at);
   }
-  state.queue = queue; state.index = index; order = null;
+  state.from = queue.from ?? ""; state.queue = queue; state.index = index; order = null;
   if (state.shuffle && queue.length > 1 && !keep) mixRest();
   load(at);
 }

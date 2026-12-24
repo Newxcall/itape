@@ -1,4 +1,6 @@
-- Alles bewegt sich jetzt weich, wenn du dich durchklickst
-- Tippst du eine Playlist oder ein Projekt an, wächst das Cover an seinen neuen Platz
-- Die große farbige Karte auf der Startseite ist zurück
-- Reiter, Menü und Knöpfe reagieren sichtbar auf jeden Tipp
+- Neuer großer Player: Songtext, Welle und Knöpfe auf einen Blick
+- Suche für alles: Songs, Songtexte, Playlists und Kommentare in einem Fenster, am PC mit Strg + K
+- Lautstärke im großen Player am PC
+- Kommentare stehen mit Anfangsbuchstaben auf der Welle, ein Tipp springt hin
+- Lob landet nicht mehr bei deinen Aufgaben
+- Kürzeres Menü, und Playlists zeigen vier Cover statt einem
